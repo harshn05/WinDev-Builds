@@ -107,7 +107,7 @@ foreach ($module in $Modules) {
         Remove-Item -LiteralPath $tempIso, $tempZst -Force -ErrorAction SilentlyContinue
 
         Write-Host '[1/3] Creating temporary ISO...'
-        & $Oscdimg '-m' '-o' '-u2' '-udfver102' "-l$($module.Label)" $source $tempIso
+        & $Oscdimg '-m' '-u2' '-udfver102' "-l$($module.Label)" $source $tempIso
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $tempIso -PathType Leaf)) {
             throw "oscdimg failed for $name (exit code $LASTEXITCODE)."
         }
