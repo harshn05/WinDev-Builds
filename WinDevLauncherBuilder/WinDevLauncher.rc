@@ -1,0 +1,7 @@
+#include <windows.h>
+
+101 RCDATA "WinDev.cmd"
+102 RCDATA "WinDev-ConEmu.cmd"
+103 RCDATA "WinDev-Alacritty.cmd"
+
+IDI_APP ICON "WinDev.ico"
