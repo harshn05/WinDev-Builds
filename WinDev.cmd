@@ -37,7 +37,7 @@ set "WINDEV_HELPER_LABEL=%~2"
 
 for /f "delims=" %%I in ('
     powershell -NoProfile -Command ^
-    "$v = Get-Volume | Where-Object { $_.FileSystemLabel -eq $env:WINDEV_HELPER_LABEL -and $_.DriveLetter } | Select-Object -First 1; if ($v) { $v.DriveLetter + ':' }"
+    "$label=$env:WINDEV_HELPER_LABEL; $v=Get-Volume | Where-Object { $_.FileSystemLabel -eq $label -and $_.DriveLetter } | Select-Object -First 1; if ($v) { $v.DriveLetter + ':' } else { $c=Get-CimInstance Win32_CDROMDrive | Where-Object { $_.VolumeName -eq $label -and $_.MediaLoaded } | Select-Object -First 1; if ($c) { $c.Drive } }"
 ') do (
     echo %%I
 )
@@ -56,7 +56,7 @@ REM ============================================================
 set "WINDEV_HELPER_LABEL=%~2"
 
 powershell -NoProfile -Command ^
-    "$v = Get-Volume | Where-Object { $_.FileSystemLabel -eq $env:WINDEV_HELPER_LABEL -and $_.DriveLetter } | Select-Object -First 1; if ($v) { '1' } else { '0' }"
+    "$label=$env:WINDEV_HELPER_LABEL; $v=Get-Volume | Where-Object { $_.FileSystemLabel -eq $label -and $_.DriveLetter } | Select-Object -First 1; $c=Get-CimInstance Win32_CDROMDrive | Where-Object { $_.VolumeName -eq $label -and $_.MediaLoaded } | Select-Object -First 1; if ($v -or $c) { '1' } else { '0' }"
 
 set "WINDEV_HELPER_LABEL="
 
@@ -166,8 +166,8 @@ REM   %4 = volume label
 REM
 REM Priority:
 REM   1. Live directory
-REM   2. Already mounted ISO
-REM   3. Mount ISO
+REM   2. Any already-mounted volume with the requested label
+REM   3. Mount the local ISO, then resolve its volume by label
 REM
 REM IMPORTANT:
 REM   Diagnostic messages go to stderr.
@@ -191,96 +191,72 @@ REM 1. Prefer live directory
 REM ------------------------------------------------------------
 
 if exist "%WINDEV_HELPER_LIVE%\" (
-
     >&2 echo [WinDev] Directory found.
     >&2 echo [WinDev] Using live directory.
-
     echo %WINDEV_HELPER_LIVE%
-
-    set "WINDEV_HELPER_LIVE="
-    set "WINDEV_HELPER_ISO="
-    set "WINDEV_HELPER_LABEL="
-    exit /b 0
+    goto LocateEnvironmentSuccess
 )
 
 >&2 echo [WinDev] Directory not found.
->&2 echo.
->&2 echo [WinDev] Checking ISO:
->&2 echo          %WINDEV_HELPER_ISO%
 
 REM ------------------------------------------------------------
-REM 2. Check ISO
-REM ------------------------------------------------------------
-
-if not exist "%WINDEV_HELPER_ISO%" (
-
-    >&2 echo [WinDev] ISO not found.
-    >&2 echo.
-    >&2 echo ERROR: WinDev %WINDEV_HELPER_LABEL% environment not found.
-    >&2 echo.
-    >&2 echo Expected either:
-    >&2 echo   %WINDEV_HELPER_LIVE%
-    >&2 echo or:
-    >&2 echo   %WINDEV_HELPER_ISO%
-
-    set "WINDEV_HELPER_LIVE="
-    set "WINDEV_HELPER_ISO="
-    set "WINDEV_HELPER_LABEL="
-    exit /b 1
-)
-
->&2 echo [WinDev] ISO found.
-
-REM ------------------------------------------------------------
-REM 3. Check whether ISO is already mounted
+REM 2. Check for an already-mounted volume by label
+REM    This check is independent of the ISO file's existence.
 REM ------------------------------------------------------------
 
 >&2 echo.
->&2 echo [WinDev] Checking whether ISO is already mounted...
+>&2 echo [WinDev] Checking for an already-mounted volume...
 
-for /f "delims=" %%I in ('
-    powershell -NoProfile -Command ^
-    "$label=$env:WINDEV_HELPER_LABEL; $v=Get-Volume | Where-Object { $_.FileSystemLabel -eq $label -and $_.DriveLetter } | Select-Object -First 1; if ($v) { $v.DriveLetter + ':' } else { $c=Get-CimInstance Win32_CDROMDrive | Where-Object { $_.VolumeName -eq $label -and $_.MediaLoaded } | Select-Object -First 1; if ($c) { $c.Drive } }"
-') do (
+for /f "delims=" %%I in ('call "%~f0" GetDriveByLabel "%WINDEV_HELPER_LABEL%"') do (
     set "WINDEV_HELPER_DRIVE=%%I"
 )
 
 if defined WINDEV_HELPER_DRIVE (
-
-    >&2 echo [WinDev] ISO is already mounted.
+    >&2 echo [WinDev] Matching mounted volume found.
     >&2 echo [WinDev] Mounted drive:
     >&2 echo          %WINDEV_HELPER_DRIVE%
-
     echo %WINDEV_HELPER_DRIVE%
-
-    set "WINDEV_HELPER_LIVE="
-    set "WINDEV_HELPER_ISO="
-    set "WINDEV_HELPER_LABEL="
-    set "WINDEV_HELPER_DRIVE="
-    exit /b 0
+    goto LocateEnvironmentSuccess
 )
 
->&2 echo [WinDev] ISO is not mounted.
+>&2 echo [WinDev] No matching mounted volume found.
+
+REM ------------------------------------------------------------
+REM 3. Check whether ISO exists
+REM ------------------------------------------------------------
+
+>&2 echo.
+>&2 echo [WinDev] Checking ISO:
+>&2 echo          %WINDEV_HELPER_ISO%
+
+if not exist "%WINDEV_HELPER_ISO%" (
+    >&2 echo [WinDev] ISO not found.
+    >&2 echo.
+    >&2 echo ERROR: WinDev %WINDEV_HELPER_LABEL% environment not found.
+    >&2 echo.
+    >&2 echo Expected one of:
+    >&2 echo   %WINDEV_HELPER_LIVE%
+    >&2 echo   An already-mounted volume labelled %WINDEV_HELPER_LABEL%
+    >&2 echo   %WINDEV_HELPER_ISO%
+    goto LocateEnvironmentFailure
+)
+
+>&2 echo [WinDev] ISO found.
 
 REM ------------------------------------------------------------
 REM 4. Mount ISO
 REM ------------------------------------------------------------
 
 >&2 echo.
->&2 echo [WinDev] Mounting ISO...
+>&2 echo [WinDev] Mounting ISO:
 >&2 echo          %WINDEV_HELPER_ISO%
 
 powershell -NoProfile -Command ^
     "Mount-DiskImage -ImagePath '%WINDEV_HELPER_ISO%' | Out-Null"
 
 if errorlevel 1 (
-
     >&2 echo ERROR: Failed to mount %WINDEV_HELPER_LABEL% ISO.
-
-    set "WINDEV_HELPER_LIVE="
-    set "WINDEV_HELPER_ISO="
-    set "WINDEV_HELPER_LABEL="
-    exit /b 1
+    goto LocateEnvironmentFailure
 )
 
 >&2 echo [WinDev] ISO mount command completed.
@@ -289,28 +265,20 @@ if errorlevel 1 (
 powershell -NoProfile -Command "Start-Sleep -Seconds 1"
 
 REM ------------------------------------------------------------
-REM 5. Find mounted drive
+REM 5. Find mounted volume after ISO mounting
 REM ------------------------------------------------------------
 
 >&2 echo [WinDev] Looking for mounted volume...
 
 set "WINDEV_HELPER_DRIVE="
 
-for /f "delims=" %%I in ('
-    powershell -NoProfile -Command ^
-    "$label=$env:WINDEV_HELPER_LABEL; $v=Get-Volume | Where-Object { $_.FileSystemLabel -eq $label -and $_.DriveLetter } | Select-Object -First 1; if ($v) { $v.DriveLetter + ':' } else { $c=Get-CimInstance Win32_CDROMDrive | Where-Object { $_.VolumeName -eq $label -and $_.MediaLoaded } | Select-Object -First 1; if ($c) { $c.Drive } }"
-') do (
+for /f "delims=" %%I in ('call "%~f0" GetDriveByLabel "%WINDEV_HELPER_LABEL%"') do (
     set "WINDEV_HELPER_DRIVE=%%I"
 )
 
 if not defined WINDEV_HELPER_DRIVE (
-
-    >&2 echo ERROR: %WINDEV_HELPER_LABEL% drive not found after mounting.
-
-    set "WINDEV_HELPER_LIVE="
-    set "WINDEV_HELPER_ISO="
-    set "WINDEV_HELPER_LABEL="
-    exit /b 1
+    >&2 echo ERROR: %WINDEV_HELPER_LABEL% volume not found after mounting.
+    goto LocateEnvironmentFailure
 )
 
 >&2 echo [WinDev] Volume found.
@@ -318,11 +286,15 @@ if not defined WINDEV_HELPER_DRIVE (
 >&2 echo [WinDev] Mounted drive:
 >&2 echo          %WINDEV_HELPER_DRIVE%
 
+echo %WINDEV_HELPER_DRIVE%
+goto LocateEnvironmentSuccess
+
+
 REM ------------------------------------------------------------
-REM 6. Return resolved environment
+REM Common cleanup
 REM ------------------------------------------------------------
 
-echo %WINDEV_HELPER_DRIVE%
+:LocateEnvironmentSuccess
 
 set "WINDEV_HELPER_LIVE="
 set "WINDEV_HELPER_ISO="
@@ -330,6 +302,16 @@ set "WINDEV_HELPER_LABEL="
 set "WINDEV_HELPER_DRIVE="
 
 exit /b 0
+
+
+:LocateEnvironmentFailure
+
+set "WINDEV_HELPER_LIVE="
+set "WINDEV_HELPER_ISO="
+set "WINDEV_HELPER_LABEL="
+set "WINDEV_HELPER_DRIVE="
+
+exit /b 1
 
 :Main
 
