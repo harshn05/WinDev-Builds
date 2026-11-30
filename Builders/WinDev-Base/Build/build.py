@@ -13,7 +13,7 @@ def main() -> int:
         description="Build/update WinDev-Base in a staging directory.",
     )
     parser.add_argument("action", nargs="?", choices=("build", "plan", "validate", "freeze-vscode"), default="build")
-    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--jobs", type=int, default=4, help="Maximum concurrent package downloads (default: 4)")
     parser.add_argument("--include-optional", action="store_true", help="Fail the build if optional packages fail")
