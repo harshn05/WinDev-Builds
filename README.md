@@ -219,10 +219,24 @@ WinDev-Builds/
 ├── WinDevLauncherBuilder/
 │   ├── WinDevLauncher.cpp
 │   ├── WinDevLauncher.rc
+│   ├── WinDev.ico
 │   ├── WinDev.cmd
 │   ├── WinDev-ConEmu.cmd
 │   ├── WinDev-Alacritty.cmd
 │   └── build-msvc.cmd
+│
+├── Builders/
+│   └── WinDev-Base/
+│       ├── README.md
+│       └── Build/
+│           ├── Build.cmd
+│           ├── bootstrap.cmd
+│           ├── bootstrap.py
+│           ├── build.py
+│           ├── config/
+│           ├── runtime/
+│           ├── tests/
+│           └── windev_build/
 │
 ├── WinDev-Base/
 │   ├── _GNU_Utils/
@@ -243,6 +257,8 @@ WinDev-Builds/
 ├── mkisozst-oscdimg.ps1
 └── LICENSE
 ```
+
+The `Builders/` directory contains module-specific build and maintenance infrastructure. These tools are maintained separately from the runtime modules and are not part of the distributed WinDev environment.
 
 Some third-party binary distributions are maintained separately from the launcher and configuration source.
 
