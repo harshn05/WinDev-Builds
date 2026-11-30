@@ -1,0 +1,11 @@
+# Required WinDev-Python packages. Keep this list aligned with WinDev-Python/README.md.
+[packages]
+required = [
+  "mayavi",
+  "art",
+  "pyvista",
+  "mkdocs-material",
+  "pyside6",
+  "pyinstaller",
+  "pytz",
+]

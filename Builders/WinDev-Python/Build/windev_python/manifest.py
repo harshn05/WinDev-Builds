@@ -1,0 +1,33 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def write_manifest(module_root: Path, build_id: str, release, download_status: str, packages: list[str], pip_version: str) -> Path:
+    data = {
+        "product": "WinDev-Python",
+        "build_id": build_id,
+        "build_status": "completed",
+        "build_time_utc": datetime.now(timezone.utc).isoformat(),
+        "runtime": {
+            "distribution": "WinPython",
+            "release_name": release.name,
+            "release_tag": release.tag,
+            "release_url": release.release_url,
+            "published_at": release.published_at,
+            "winpython_version": release.version,
+            "python_version": ".".join(map(str, release.python_version)),
+            "archive_name": release.archive_name,
+            "archive_url": release.archive_url,
+            "archive_sha256": release.sha256,
+            "download_status": download_status,
+        },
+        "pip_version": pip_version,
+        "required_packages": packages,
+        "builder": "Python standard library",
+    }
+    path = module_root / "Build-Manifest.json"
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return path

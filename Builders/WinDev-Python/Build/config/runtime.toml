@@ -1,0 +1,21 @@
+[discovery]
+repository = "winpython/winpython"
+api_url = "https://api.github.com/repos/winpython/winpython/releases?per_page=100"
+checksum_inventory_url = "https://raw.githubusercontent.com/winpython/winpython.github.io/master/md5_sha1.txt"
+channel = "stable"
+architecture = "64"
+variant = "slim"
+archive_format = "7z"
+
+# WinDev-Base/_Toolchains/loadenv_WinPython.cmd currently expects python314.lib
+# and PYTHON_VERSION=314. Keep the release line compatible until that contract
+# is deliberately revised. The patch/build release is always discovered live.
+[compatibility]
+python_major = 3
+python_minor = 14
+
+[build]
+module_name = "WinDev-Python"
+source_directory = "WinDev-Python"
+output_directory = "Build-Output"
+keep_downloads = true
