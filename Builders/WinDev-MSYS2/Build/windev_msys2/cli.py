@@ -12,6 +12,7 @@ from .config import load_config, resolve_package_cache_dir
 from .integration import install_profile_loader
 from .installer import download_installer, extract_sfx
 from .itk_patches import apply_itk_hdf5_patches
+from .itk_runtime import ensure_itk_runtime_dll
 from .logging_utils import make_logger
 from .manifest import write_manifest
 from .pacman_config import temporary_pacman_config
@@ -154,6 +155,11 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
             msys_work, logger, itk_package_version=itk_version,
         )
 
+        # MSYS2 ITK installs the MINC2 runtime DLL under lib. Preserve that
+        # package file for CMake imported-target references, and provide a
+        # verified runtime copy under UCRT64/bin.
+        itk_runtime_dll_result = ensure_itk_runtime_dll(msys_work, logger)
+
         added_loader = install_profile_loader(msys_work)
         logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
 
@@ -169,6 +175,8 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
         temporary_stage.mkdir(parents=True, exist_ok=False)
         staged_msys = temporary_stage / "WinDev-MSYS2"
         shutil.copytree(msys_work, staged_msys)
+        staged_itk_runtime_result = ensure_itk_runtime_dll(staged_msys, logger)
+        itk_runtime_dll_result["staging_verification"] = staged_itk_runtime_result["status"]
         manifest_path = write_manifest(
             staged_msys, build_id,
             {
@@ -184,6 +192,7 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
                 "parallel_downloads": config["build"]["parallel_downloads"],
                 "disable_download_timeout": config["build"]["disable_download_timeout"],
                 "itk_hdf5_patches": itk_patch_result,
+                "itk_runtime_dll": itk_runtime_dll_result,
             },
         )
         validate(staged_msys, config["required_paths"], config["packages"])

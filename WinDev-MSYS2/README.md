@@ -108,15 +108,12 @@ pacman -R mingw-w64-ucrt-x86_64-qt6-doc
 ├── ucrt64.exe
 ├── ucrt64.ico
 ├── ucrt64.ini
-├── uninstall.dat
-├── uninstall.exe
-├── uninstall.ini
 ├── usr
 └── var
 
 16 directories, 27 files
 ```
-8.    [Patches](ITK_MSYS2_HDF5_Patches_README) should be applied as described in [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README) file. There are 3 "sed" commands for each patch, given below - 
+8.    [Patches](ITK_MSYS2_HDF5_Patches_README.md) should be applied as described in [ITK_MSYS2_HDF5_Patches_README.md](ITK_MSYS2_HDF5_Patches_README.md) file. There are 3 "sed" commands for each patch, given below - 
 
 ```bash
 sed -i \
@@ -138,7 +135,13 @@ sed -i \
 's/set(ITKHDF5_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared")/set(ITKHDF5_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl")/' \
 /ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake
 ```
-The above patches are necessary for ITK-VTK dependent cmake projects to work. The [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README) file is prepared for an older version (5.4.6-2) of ITK but it is still required for the latest version (5.4.8-1, as of today 30|Nov|2026). For builds produced by the **WinDev-MSYS2 Builder**, the three patches are applied automatically after pacman installs ITK and before the runtime is validated and staged. The patcher does not pin to a particular ITK version; it checks the installed CMake metadata signatures and expected replacement counts. For manual MSYS2 installations, apply the three `sed` commands in the detailed patch README and retain the `.bak` files for rollback.
+The above patches are necessary for ITK-VTK dependent cmake projects to work. The [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README.md) file is prepared for an older version (5.4.6-2) of ITK but it is still required for the latest version (5.4.8-1, as of today 30|Nov|2026). For builds produced by the **WinDev-MSYS2 Builder**, the three patches are applied automatically after pacman installs ITK and before the runtime is validated and staged. The patcher does not pin to a particular ITK version; it checks the installed CMake metadata signatures and expected replacement counts. For manual MSYS2 installations, apply the three `sed` commands in the detailed patch README and retain the `.bak` files for rollback.
 
 
-9. There is some packaging issue of ITK in msys2. After installation,  libitkminc2.dll is present in /ucrt64/lib/, While it should be in /ucrt64/bin/.... so copy /ucrt64/lib/libitkminc2.dll to /ucrt64/bin/libitkminc2.dll Most likely   "/ucrt64/lib/libitkminc2.dll" shouldn't be required (for runtime), and should be safe to delete.  
+9. **ITK MINC2 runtime DLL placement:** The MSYS2 UCRT64 ITK package places `libitkminc2.dll` in `/ucrt64/lib/`, while runtime DLLs should be discoverable from `/ucrt64/bin/` (the UCRT64 runtime search path). Copy it with:
+
+```bash
+cp -p /ucrt64/lib/libitkminc2.dll /ucrt64/bin/libitkminc2.dll
+```
+
+**Keep the original `/ucrt64/lib/libitkminc2.dll` and `/ucrt64/lib/libitkminc2.dll.a`.** The installed ITK CMake imported target can refer to the DLL at its original `lib` location, and the `.dll.a` file is the link-time import library. Do not move or delete either file. The WinDev-MSYS2 Builder performs and verifies the additional runtime copy automatically.

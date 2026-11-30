@@ -79,7 +79,7 @@ At build time, the builder:
 2. Creates a temporary Windows directory junction inside the extracted MSYS2 root. The junction points to the dynamically resolved cache directory, even when the repository or output path contains spaces.
 3. Temporarily overrides `CacheDir`, `ParallelDownloads`, and `DisableDownloadTimeout` in the extracted MSYS2 `etc/pacman.conf`. `CacheDir` uses the stable, space-free MSYS2 path `/var/cache/windev-package-cache/pkg`; it never contains a Windows drive, username, or repository path.
 4. Runs initialization, system updates, and package installation with that configuration and junction active.
-5. Restores the original `pacman.conf` byte-for-byte and removes the temporary junction before copying the runtime into staging.
+5. Restores the original `pacman.conf` byte-for-byte and removes the temporary junction before proceeding with post-install integration.
 
 The default tuning is `ParallelDownloads = 2` to reduce bursts against rate-limited mirrors, and `DisableDownloadTimeout` to avoid aborting a transfer solely because throughput remains below pacman's low-speed threshold. Disabling the low-speed timeout can make a genuinely stalled connection wait longer; it does not bypass HTTP 429 rate limits. The settings are configurable in `packages.toml`.
 
@@ -109,6 +109,22 @@ The patches are applied to the extracted MSYS2 runtime after package installatio
 
 After changing installed ITK CMake metadata, existing project build directories must be discarded and CMake must be configured again. Re-running Ninja against a previously configured build tree is not sufficient.
 
+## ITK MINC2 runtime DLL placement
+
+The ITK package places `libitkminc2.dll` in `ucrt64/lib`, unlike the other ITK runtime DLLs, which are in `ucrt64/bin`. In the UCRT64 environment, `/ucrt64/bin` is on the runtime `PATH`, so the MINC2 DLL also needs to be available there.
+
+The builder makes a byte-identical copy:
+
+```text
+ucrt64/lib/libitkminc2.dll       (original retained)
+ucrt64/bin/libitkminc2.dll      (runtime copy)
+ucrt64/lib/libitkminc2.dll.a    (link-time import library, unchanged)
+```
+
+Do **not** move or delete the original DLL in `ucrt64/lib`. ITK's exported CMake imported-target metadata can reference that exact file location, so removing it may break CMake's imported-target validation. The `.dll.a` import library also belongs in `ucrt64/lib` and is not a runtime DLL.
+
+The builder performs this repair after the HDF5 metadata patches and before runtime validation. It verifies that the original DLL and import library exist, copies the DLL atomically, checks the copy byte-for-byte, and retains the original. Repeated runs are safe. If a different file already exists at the destination, the builder fails instead of overwriting it. The source path, destination path, copy status, and import-library path are recorded in `Build-Manifest.json`; the staged copy is verified again before publication.
+
 ## Build process
 
 1. Download the configured official MSYS2 Base SFX installer.
@@ -117,13 +133,14 @@ After changing installed ITK CMake metadata, existing project build directories 
 4. Initialize the MSYS2 shell.
 5. Run two fresh-shell `pacman -Syuu` update passes.
 6. Install all configured package targets in one pacman transaction.
-7. Query the installed package inventory and verify every requested target.
-8. Apply and verify all three ITK/HDF5 CMake metadata patches, retaining `.bak` backups.
-9. Restore the original `pacman.conf` and remove the temporary cache junction.
-10. Install the WinDev MSYS2 profile loader.
-11. Validate the extracted runtime.
-12. Copy the runtime into a temporary staging candidate and write its build manifest.
-13. Validate the staged copy, then atomically publish it as a timestamped completed build.
+7. Query the installed package inventory.
+8. Restore the original `pacman.conf` byte-for-byte and remove the temporary cache junction when the pacman configuration context exits.
+9. Apply and verify all three ITK/HDF5 CMake metadata patches, retaining `.bak` backups.
+10. Copy `libitkminc2.dll` into `ucrt64/bin`, retaining the original DLL and `libitkminc2.dll.a` in `ucrt64/lib`.
+11. Install the WinDev MSYS2 profile loader.
+12. Validate the extracted runtime and verify all requested package targets against the pacman inventory.
+13. Copy the runtime into a temporary staging candidate, verify the staged MINC2 DLL copy, and write its build manifest.
+14. Validate the staged copy, then atomically publish it as a timestamped completed build.
 
 The local pacman package database is retained in the staged runtime. The downloaded package archive cache is stored separately under `Build-Output`.
 
@@ -150,10 +167,15 @@ Build-Output/
 │       ├── Build-Status.json
 │       └── WinDev-MSYS2/
 │           ├── Build-Manifest.json
-│           └── ucrt64/lib/cmake/ITK/
-│               ├── ITKTargets-release.cmake.bak
-│               ├── ITKTargets.cmake.bak
-│               └── Modules/ITKHDF5.cmake.bak
+│           ├── ucrt64/bin/libitkminc2.dll                (runtime copy)
+│           └── ucrt64/
+│               └── lib/
+│                   ├── libitkminc2.dll                   (original, retained)
+│                   ├── libitkminc2.dll.a                 (import library)
+│                   └── cmake/ITK/
+│                       ├── ITKTargets-release.cmake.bak
+│                       ├── ITKTargets.cmake.bak
+│                       └── Modules/ITKHDF5.cmake.bak
 └── Work/
     └── MSYS2/
         └── <build-id>/                      (removed by default)
@@ -209,6 +231,6 @@ From the repository root:
 python -m unittest discover -s Builders\WinDev-MSYS2\Build\tests -v
 ```
 
-The test suite covers the full configured package inventory, relative cache path validation, pacman configuration override and exact restoration, ITK/HDF5 patch occurrence checks and backup creation, idempotent patch application, failure on unexpected package metadata, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
+The test suite covers the full configured package inventory, relative cache path validation, pacman configuration override and exact restoration, ITK/HDF5 patch occurrence checks and backup creation, MINC2 runtime DLL copying with source/import-library retention, idempotency and destination-collision handling, failure on missing runtime files, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
 
-A full Windows MSYS2 build is still required to verify actual Windows directory-junction creation/removal, package-cache reuse, installer extraction, system updates, package installation, ITK patch application, and runtime integration.
+A full Windows MSYS2 build is still required to verify actual Windows directory-junction creation/removal, package-cache reuse, installer extraction, system updates, package installation, ITK patch application, MINC2 runtime DLL placement, and runtime integration.
