@@ -8,8 +8,18 @@ filename = "msys2-base-x86_64-20261120.sfx.exe"
 # MSYS2 recommends a full update. Core updates can terminate their shell,
 # so the builder performs two fresh-shell update passes.
 update_system = true
-remove_pacman_cache = true
 initialize_shell = true
+
+# Persistent package archive cache, relative to the selected Build-Output root.
+# The builder converts this to an absolute MSYS2 path with cygpath at runtime.
+package_cache_dir = "Cache/MSYS2/pkg"
+
+# Reduce concurrent requests to avoid stressing rate-limited mirrors.
+parallel_downloads = 2
+
+# Avoid pacman's low-speed timeout on slow or unstable mirror connections.
+# This does not bypass HTTP 429 rate limits; pacman/mirror failover still applies.
+disable_download_timeout = true
 
 [packages]
 # Full WinDev package inventory: 96 explicit package targets.

@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 # unittest discovery adds the tests directory to sys.path, not the builder
 # directory. Add the Build directory so the windev_msys2 package is importable.
@@ -16,12 +17,16 @@ from windev_msys2.build_state import (
     BuildLock, BuildLockError, cleanup_build_artifacts, clean_incomplete_builds,
     write_build_status, write_staging_status,
 )
-from windev_msys2.config import load_config
+from windev_msys2.config import load_config, resolve_package_cache_dir
 from windev_msys2.integration import install_profile_loader
+from windev_msys2.manifest import write_manifest
+from windev_msys2.pacman_config import (
+    PACMAN_CACHE_DIR, PACMAN_CACHE_LINK, render_pacman_config, temporary_pacman_config,
+)
 
 
 class BuilderTests(unittest.TestCase):
-    def test_full_package_inventory_is_configured(self):
+    def test_full_package_inventory_and_persistent_cache_settings(self):
         config = load_config(BUILD / "config" / "packages.toml")
         packages = config["packages"]
         package_set = set(packages)
@@ -39,15 +44,95 @@ class BuilderTests(unittest.TestCase):
         self.assertIn("mingw-w64-ucrt-x86_64-wxwidgets3.2-msw", package_set)
         self.assertIn("mingw-w64-ucrt-x86_64-qt6-base", package_set)
         self.assertIn("mingw-w64-ucrt-x86_64-qt6-webview", package_set)
-
-        # Use concrete package names instead of groups/virtual targets so
-        # cli.py's exact pacman -Q verification remains valid.
         self.assertNotIn("mingw-w64-ucrt-x86_64-toolchain", package_set)
         self.assertNotIn("mingw-w64-ucrt-x86_64-qt6", package_set)
         self.assertNotIn("mingw-w64-ucrt-x86_64-wxwidgets3.2", package_set)
-
-        # Avoid the large documentation package from the Qt6 group.
         self.assertNotIn("mingw-w64-ucrt-x86_64-qt6-doc", package_set)
+
+        self.assertEqual(config["build"]["package_cache_dir"], "Cache/MSYS2/pkg")
+        self.assertEqual(config["build"]["parallel_downloads"], 2)
+        self.assertTrue(config["build"]["disable_download_timeout"])
+        self.assertFalse(Path(config["build"]["package_cache_dir"]).is_absolute())
+        self.assertEqual(PACMAN_CACHE_DIR, "/var/cache/windev-package-cache/pkg")
+        self.assertEqual(PACMAN_CACHE_LINK.as_posix(), "var/cache/windev-package-cache/pkg")
+
+    def test_cache_location_tracks_arbitrary_output_root_and_spaces(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            for root in (base / "C Drive" / "WinDev Builds", base / "Portable SSD" / "WinDev"):
+                cache = resolve_package_cache_dir(root, load_config(BUILD / "config" / "packages.toml"))
+                self.assertEqual(cache, (root / "Cache" / "MSYS2" / "pkg").resolve())
+                self.assertTrue(cache.is_relative_to(root.resolve()))
+
+    def test_cache_dir_setting_rejects_absolute_and_parent_paths(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config_path = BUILD / "config" / "packages.toml"
+            original = config_path.read_text(encoding="utf-8")
+            for invalid in ("../outside/pkg", "C:/outside/pkg", "/outside/pkg"):
+                with self.subTest(invalid=invalid):
+                    altered = original.replace('package_cache_dir = "Cache/MSYS2/pkg"',
+                                               f'package_cache_dir = "{invalid}"')
+                    candidate = root / "packages.toml"
+                    candidate.write_text(altered, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_config(candidate)
+
+    def test_pacman_config_rewrites_options_and_preserves_other_sections(self):
+        original = """# pacman config\n[options]\nHoldPkg = pacman\n#CacheDir = /var/cache/pacman/pkg/\nParallelDownloads = 5\n\n[ucrt64]\nInclude = /etc/pacman.d/mirrorlist.mingw\n"""
+        result = render_pacman_config(
+            original, parallel_downloads=2, disable_download_timeout=True,
+        )
+        self.assertIn(f"CacheDir = {PACMAN_CACHE_DIR}", result)
+        self.assertIn("ParallelDownloads = 2", result)
+        self.assertIn("DisableDownloadTimeout", result)
+        self.assertIn("[ucrt64]\nInclude = /etc/pacman.d/mirrorlist.mingw", result)
+        self.assertNotIn("ParallelDownloads = 5", result)
+        self.assertEqual(sum(line.lstrip().startswith("CacheDir = ") for line in result.splitlines()), 1)
+        self.assertNotIn("WinDev", result)
+
+    def test_pacman_config_flag_can_be_removed(self):
+        original = "[options]\nDisableDownloadTimeout\nParallelDownloads = 5\n"
+        result = render_pacman_config(
+            original, parallel_downloads=3, disable_download_timeout=False,
+        )
+        self.assertNotIn("DisableDownloadTimeout", result)
+        self.assertIn("ParallelDownloads = 3", result)
+
+    def test_pacman_config_restores_exact_original_bytes_and_removes_junction(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            conf = root / "etc" / "pacman.conf"
+            conf.parent.mkdir()
+            original = b"[options]\r\nHoldPkg = pacman\r\n"
+            conf.write_bytes(original)
+            cache = root / "C Drive" / "WinDev Builds" / "Build-Output" / "Cache" / "MSYS2" / "pkg"
+            with mock.patch("windev_msys2.pacman_config._create_directory_junction") as create_link, \
+                 mock.patch("windev_msys2.pacman_config._remove_directory_junction") as remove_link:
+                with temporary_pacman_config(root, cache, parallel_downloads=2, disable_download_timeout=True):
+                    active = conf.read_text(encoding="utf-8")
+                    self.assertIn(f"CacheDir = {PACMAN_CACHE_DIR}", active)
+                    self.assertNotIn("C Drive", active)
+                    self.assertTrue(cache.is_dir())
+                    create_link.assert_called_once_with(root / PACMAN_CACHE_LINK, cache)
+                self.assertEqual(conf.read_bytes(), original)
+                remove_link.assert_called_once_with(root / PACMAN_CACHE_LINK)
+
+    def test_pacman_config_restores_after_exception(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            conf = root / "etc" / "pacman.conf"
+            conf.parent.mkdir()
+            original = b"[options]\nHoldPkg = pacman\n"
+            conf.write_bytes(original)
+            with mock.patch("windev_msys2.pacman_config._create_directory_junction"), \
+                 mock.patch("windev_msys2.pacman_config._remove_directory_junction") as remove_link:
+                with self.assertRaisesRegex(RuntimeError, "simulated failure"):
+                    with temporary_pacman_config(root, root / "cache"):
+                        self.assertIn(f"CacheDir = {PACMAN_CACHE_DIR}", conf.read_text(encoding="utf-8"))
+                        raise RuntimeError("simulated failure")
+                remove_link.assert_called_once_with(root / PACMAN_CACHE_LINK)
+            self.assertEqual(conf.read_bytes(), original)
 
     def test_profile_loader_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -137,6 +222,22 @@ class BuilderTests(unittest.TestCase):
                 clean_incomplete_builds(root)
             self.assertTrue(kept.exists())
             self.assertFalse(orphan.exists())
+
+    def test_manifest_records_cache_settings_without_machine_absolute_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = write_manifest(
+                root, "cache-test", {"version": "test"}, ["axel"], "pacman 1.0-1\n",
+                build_settings={
+                    "package_cache_dir": "Cache/MSYS2/pkg",
+                    "parallel_downloads": 2,
+                    "disable_download_timeout": True,
+                },
+            )
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(payload["build_settings"]["package_cache_dir"], "Cache/MSYS2/pkg")
+            self.assertEqual(payload["build_settings"]["parallel_downloads"], 2)
+            self.assertNotIn(str(root), path.read_text(encoding="utf-8"))
 
     def test_staging_completion_marker(self):
         with tempfile.TemporaryDirectory() as temporary:

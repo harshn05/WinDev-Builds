@@ -11,6 +11,8 @@ def write_manifest(
     installer_info: dict,
     packages: list[str],
     installed_inventory: str,
+    *,
+    build_settings: dict | None = None,
 ) -> Path:
     manifest = {
         "product": "WinDev-MSYS2",
@@ -19,6 +21,7 @@ def write_manifest(
         "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "update_policy": "pinned-installer-plus-current-pacman-repositories",
         "installer": installer_info,
+        "build_settings": build_settings or {},
         "requested_packages": packages,
         "installed_packages": [line for line in installed_inventory.splitlines() if line.strip()],
         "builder": "Python standard library",

@@ -8,11 +8,12 @@ from .build_state import (
     BuildLock, cleanup_build_artifacts, clean_incomplete_builds,
     write_build_status, write_staging_status,
 )
-from .config import load_config
+from .config import load_config, resolve_package_cache_dir
 from .integration import install_profile_loader
 from .installer import download_installer, extract_sfx
 from .logging_utils import make_logger
 from .manifest import write_manifest
+from .pacman_config import temporary_pacman_config
 from .process import initialize, install_packages, query_packages, update_system
 from .validator import validate
 
@@ -41,12 +42,16 @@ def run(args) -> int:
     repo_root = _find_repo_root(args.repo_root)
     config = load_config(build_dir / "config" / "packages.toml")
     output_root = (args.output_root or repo_root / "Build-Output").resolve()
+    cache_dir = resolve_package_cache_dir(output_root, config)
 
     if args.action == "plan":
         print("WinDev-MSYS2 build plan")
         print(f"Installer: {config['installer']['version']}")
         print(f"URL:       {config['installer']['url']}")
         print(f"Requested package targets: {len(config['packages'])}")
+        print(f"Persistent pacman cache:   {cache_dir}")
+        print(f"Parallel downloads:        {config['build']['parallel_downloads']}")
+        print(f"Disable download timeout:  {config['build']['disable_download_timeout']}")
         print("Packages:")
         for package in config["packages"]:
             print(f"  - {package}")
@@ -69,14 +74,14 @@ def run(args) -> int:
                 print(f"[WinDev] Removed: {path}")
             if not removed:
                 print("[WinDev] No abandoned MSYS2 build artifacts found.")
-            print("[WinDev] Completed staging builds, downloads, logs, status history, and --keep-work directories were preserved.")
+            print("[WinDev] Completed staging builds, pacman cache, downloads, logs, status history, and --keep-work directories were preserved.")
         return 0
 
     with BuildLock(output_root):
-        return _run_build(args, repo_root, config, output_root)
+        return _run_build(args, repo_root, config, output_root, cache_dir)
 
 
-def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
+def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir: Path) -> int:
     build_id = _new_build_id(output_root)
     started_at = datetime.now(timezone.utc).isoformat()
     log_path = output_root / "Logs" / f"WinDev-MSYS2-{build_id}.log"
@@ -97,8 +102,10 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
         downloads.mkdir(parents=True, exist_ok=True)
         work_parent.mkdir(parents=True, exist_ok=False)
         staging_parent.mkdir(parents=True, exist_ok=True)
+        cache_dir.mkdir(parents=True, exist_ok=True)
         logger.info("Starting WinDev-MSYS2 build %s", build_id)
         logger.info("Repository: %s", repo_root)
+        logger.info("Persistent pacman cache: %s", cache_dir)
         logger.info("Temporary staging: %s", temporary_stage)
         logger.info("Final staging: %s", final_stage)
 
@@ -106,21 +113,30 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
         download_status, digest = download_installer(config["installer"]["url"], installer_path, logger)
         msys_work = extract_sfx(installer_path, work_parent, logger)
 
-        if config["build"]["initialize_shell"]:
-            initialize(msys_work, logger)
-        if config["build"]["update_system"]:
-            update_system(msys_work, logger)
+        # Keep the cache path and download tuning active for every pacman
+        # operation, including the two system-update passes. Restore the exact
+        # stock config before staging so no machine-specific path is embedded.
+        with temporary_pacman_config(
+            msys_work,
+            cache_dir,
+            parallel_downloads=config["build"]["parallel_downloads"],
+            disable_download_timeout=config["build"]["disable_download_timeout"],
+        ):
+            logger.info(
+                "Pacman download settings: ParallelDownloads=%d, DisableDownloadTimeout=%s",
+                config["build"]["parallel_downloads"],
+                config["build"]["disable_download_timeout"],
+            )
+            if config["build"]["initialize_shell"]:
+                initialize(msys_work, logger)
+            if config["build"]["update_system"]:
+                update_system(msys_work, logger)
 
-        install_packages(msys_work, config["packages"], logger)
-        inventory = query_packages(msys_work, logger)
+            install_packages(msys_work, config["packages"], logger)
+            inventory = query_packages(msys_work, logger)
 
-        if config["build"]["remove_pacman_cache"]:
-            cache = msys_work / "var" / "cache" / "pacman" / "pkg"
-            if cache.is_dir():
-                shutil.rmtree(cache)
-                cache.mkdir(parents=True, exist_ok=True)
-                logger.info("Removed pacman package cache")
-
+        # pacman.conf has now been restored byte-for-byte. The package cache
+        # lives outside the temporary installation and remains after cleanup.
         added_loader = install_profile_loader(msys_work)
         logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
 
@@ -146,6 +162,11 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
                 "sha256": digest,
             },
             config["packages"], inventory,
+            build_settings={
+                "package_cache_dir": config["build"]["package_cache_dir"].replace("\\", "/"),
+                "parallel_downloads": config["build"]["parallel_downloads"],
+                "disable_download_timeout": config["build"]["disable_download_timeout"],
+            },
         )
         validate(staged_msys, config["required_paths"], config["packages"])
         write_staging_status(temporary_stage, build_id)
@@ -159,6 +180,7 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
         )
         logger.info("Staged MSYS2: %s", final_stage / "WinDev-MSYS2")
         logger.info("Manifest: %s", final_stage / "WinDev-MSYS2" / manifest_path.name)
+        logger.info("Persistent pacman cache retained: %s", cache_dir)
         logger.info("Build completed. Source WinDev-MSYS2 was not modified.")
         return 0
 

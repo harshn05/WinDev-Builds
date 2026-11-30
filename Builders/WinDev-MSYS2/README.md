@@ -9,7 +9,8 @@ The current manifest contains **96 explicit package targets**: 13 MSYS utilities
 - Windows
 - Python 3.11 or newer
 - Internet access to download the MSYS2 installer and packages
-- Several gigabytes of free disk space for the complete runtime, temporary extraction, and staging copy
+- Several gigabytes of free disk space for the complete runtime, temporary extraction, staging copy, and persistent package cache
+- A Windows filesystem supporting directory junctions for the temporary cache link (NTFS is recommended)
 
 The builder prefers the embedded Python runtime from `Builders\WinDev-Base\Build\runtime`. If it is unavailable, it falls back to `py -3` or `python`.
 
@@ -62,20 +63,46 @@ Ninja is included explicitly because the WinDev MSYS2 profile uses the `CodeBloc
 
 All package versions are taken from the current MSYS2 repositories at build time. The installer itself is pinned, but repository packages are rolling updates. Pacman also installs each requested package's dependencies, so the total installed package inventory will be larger than these 96 requested targets.
 
+## Download tuning and persistent package cache
+
+The builder uses a package cache shared across builds:
+
+```text
+Build-Output\Cache\MSYS2\pkg
+```
+
+The cache directory is derived from the selected `Build-Output` root and the relative `build.package_cache_dir` setting in `Build\config\packages.toml`. No repository path, drive letter, username, or absolute cache path is hardcoded. `--output-root` also relocates the cache under the selected output root.
+
+At build time, the builder:
+
+1. Creates the persistent cache directory if needed.
+2. Creates a temporary Windows directory junction inside the extracted MSYS2 root. The junction points to the dynamically resolved cache directory, even when the repository or output path contains spaces.
+3. Temporarily overrides `CacheDir`, `ParallelDownloads`, and `DisableDownloadTimeout` in the extracted MSYS2 `etc/pacman.conf`. `CacheDir` uses the stable, space-free MSYS2 path `/var/cache/windev-package-cache/pkg`; it never contains a Windows drive, username, or repository path.
+4. Runs initialization, system updates, and package installation with that configuration and junction active.
+5. Restores the original `pacman.conf` byte-for-byte and removes the temporary junction before copying the runtime into staging.
+
+The default tuning is `ParallelDownloads = 2` to reduce bursts against rate-limited mirrors, and `DisableDownloadTimeout` to avoid aborting a transfer solely because throughput remains below pacman's low-speed threshold. Disabling the low-speed timeout can make a genuinely stalled connection wait longer; it does not bypass HTTP 429 rate limits. The settings are configurable in `packages.toml`.
+
+Downloaded package archives remain in the external cache after successful, failed, or cancelled builds. The cache is not copied into the completed MSYS2 runtime, and no machine-specific cache path is embedded in the staged `pacman.conf`.
+
+Pacman can reuse cached archives when the exact package version required by the current repository metadata is already present. Because MSYS2 repositories are rolling, a later build may still need newer package versions. The cache is intentionally not pruned automatically.
+
 ## Build process
 
 1. Download the configured official MSYS2 Base SFX installer.
 2. Extract a fresh MSYS2 installation into a build-specific work directory.
-3. Initialize the MSYS2 shell.
-4. Run two fresh-shell `pacman -Syuu` update passes.
-5. Install all configured package targets in one pacman transaction.
-6. Query the installed package inventory and verify every requested target.
-7. Install the WinDev MSYS2 profile loader.
-8. Validate the extracted runtime.
-9. Copy the runtime into a temporary staging candidate and write its build manifest.
-10. Validate the staged copy, then atomically publish it as a timestamped completed build.
+3. Configure the temporary pacman download settings and persistent cache.
+4. Initialize the MSYS2 shell.
+5. Run two fresh-shell `pacman -Syuu` update passes.
+6. Install all configured package targets in one pacman transaction.
+7. Query the installed package inventory and verify every requested target.
+8. Restore the original `pacman.conf`.
+9. Install the WinDev MSYS2 profile loader.
+10. Validate the extracted runtime.
+11. Copy the runtime into a temporary staging candidate and write its build manifest.
+12. Validate the staged copy, then atomically publish it as a timestamped completed build.
 
-The pacman package cache is cleared after the package inventory and validation steps. The local pacman package database is retained.
+The local pacman package database is retained in the staged runtime. The downloaded package archive cache is stored separately under `Build-Output`.
 
 ## Output layout
 
@@ -85,6 +112,9 @@ By default, output is written to `Build-Output` in the repository root:
 Build-Output/
 ├── Build-Status/
 │   └── WinDev-MSYS2-<build-id>.json
+├── Cache/
+│   └── MSYS2/
+│       └── pkg/                            (persistent pacman archives)
 ├── Downloads/
 │   └── <MSYS2 installer>
 ├── Locks/
@@ -110,7 +140,7 @@ Persistent status records are stored in `Build-Output\Build-Status`. Possible va
 
 Staging uses a hidden temporary directory named `.WinDev-MSYS2-<build-id>.building`. The candidate is copied and validated before a same-volume rename publishes the final timestamped directory. Only completed builds are published under the normal `WinDev-MSYS2-<build-id>` name.
 
-If the build fails or is cancelled with Ctrl+C, the temporary staging candidate is removed and the status record is retained with the failure or cancellation reason. The extracted work directory is removed by default. Use `--keep-work` to retain it for debugging after a normally recorded success, failure, or cancellation.
+If the build fails or is cancelled with Ctrl+C, the temporary staging candidate is removed and the status record is retained with the failure or cancellation reason. The extracted work directory is removed by default. Use `--keep-work` to retain it for debugging after a normally recorded success, failure, or cancellation. The persistent pacman cache is retained regardless of build outcome.
 
 ## Build locking and concurrency
 
@@ -130,7 +160,9 @@ Run:
 Builders\WinDev-MSYS2\Build\Build.cmd clean
 ```
 
-Cleanup acquires the same lock before modifying artifacts. It removes abandoned temporary `.building` staging candidates and individual abandoned or orphaned work directories. It preserves completed staging builds, downloads, logs, status history, and work directories retained with `--keep-work` after a recorded terminal build state.
+Cleanup acquires the same lock before modifying artifacts. It removes abandoned temporary `.building` staging candidates and individual abandoned or orphaned work directories. It preserves completed staging builds, the persistent pacman cache, downloads, logs, status history, and work directories retained with `--keep-work` after a recorded terminal build state.
+
+The package cache is deliberately excluded from `clean`. Remove it manually only when you intentionally want to reclaim the space and accept that future builds may need to download those package archives again.
 
 ## Validation
 
@@ -150,6 +182,6 @@ From the repository root:
 python -m unittest discover -s Builders\WinDev-MSYS2\Build\tests -v
 ```
 
-The test suite covers the full configured package inventory, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
+The test suite covers the full configured package inventory, relative cache path validation, pacman configuration override and exact restoration, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
 
-A full Windows MSYS2 build is still required to verify the current repository package availability, dependency resolution, installer extraction, system updates, and runtime integration.
+A full Windows MSYS2 build is still required to verify actual Windows directory-junction creation/removal, package-cache reuse, installer extraction, system updates, package installation, and runtime integration.
