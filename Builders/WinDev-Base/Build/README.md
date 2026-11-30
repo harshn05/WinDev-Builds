@@ -269,8 +269,8 @@ A successful build produces a staged module at:
 Build-Output/
 └── Staging/
     └── WinDev-Base-<timestamp>/
-        ├── Build-Manifest.json
         └── WinDev-Base/
+            └── Build-Manifest.json
 ```
 
 The manifest records package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
