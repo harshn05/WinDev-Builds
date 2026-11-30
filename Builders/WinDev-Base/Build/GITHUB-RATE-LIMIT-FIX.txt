@@ -1,0 +1,19 @@
+GitHub rate-limit fix
+
+Previous behavior:
+- Every GitHub package called api.github.com/repos/{owner}/{repo}/releases/latest.
+- Anonymous GitHub REST API limit was exhausted by parallel release resolution.
+
+New behavior:
+- Without GITHUB_TOKEN, resolve the latest tag using github.com/{owner}/{repo}/releases/latest
+  and parse release assets from /releases/expanded_assets/{tag}.
+- This avoids the unauthenticated REST API quota.
+- Release metadata is cached under Build-Output/Downloads/.release-cache for 6 hours.
+- Cache lifetime can be changed with WINDEV_RELEASE_CACHE_TTL (seconds).
+- If GITHUB_TOKEN is set, authenticated REST API is preferred; if it fails, HTML
+  resolution is used as fallback.
+- Actual binary downloads continue to use the release asset browser_download_url.
+
+Optional authenticated API:
+  set GITHUB_TOKEN=github_pat_...
+Do not hardcode a token in Build.cmd or commit it to the repository.

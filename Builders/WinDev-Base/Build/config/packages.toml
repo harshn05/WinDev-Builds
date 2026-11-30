@@ -1,0 +1,580 @@
+# WinDev-Base package inventory, based on WinDev-Base/_Tools/README.md.
+# Architecture is x86_64 Windows unless the vendor publishes only x64.
+# Existing product folders and wrappers are preserved; installers merge into
+# the defined destination and never delete custom wrapper scripts.
+
+[validation]
+required_directories = [
+  "_GNU_Utils", "_OhMyPosh", "_Toolchains", "_Tools",
+  "alacritty", "clink", "conemu", "terminal",
+]
+
+# ---------------------------------------------------------------------------
+# WinDev-Base README packages
+# ---------------------------------------------------------------------------
+
+[packages.oh_my_posh]
+enabled = true
+required = true
+source_type = "github_release"
+source = "JanDeDobbeleer/oh-my-posh"
+asset_pattern = "^posh-windows-amd64\\.exe$"
+install_type = "file"
+destination = "_OhMyPosh/oh-my-posh.exe"
+
+[packages.meslo_fonts]
+enabled = true
+required = true
+source_type = "github_release"
+source = "ryanoasis/nerd-fonts"
+asset_pattern = "^Meslo\\.zip$"
+install_type = "zip_select"
+destination = "_OhMyPosh/_fonts"
+include = [
+  "MesloLGLNerdFontPropo-Bold.ttf",
+  "MesloLGLNerdFontPropo-BoldItalic.ttf",
+  "MesloLGLNerdFontPropo-Italic.ttf",
+  "MesloLGLNerdFontPropo-Regular.ttf",
+]
+
+[packages.windows_terminal]
+enabled = true
+required = true
+source_type = "github_release"
+source = "microsoft/terminal"
+asset_pattern = "_x64\\.zip$"
+install_type = "zip_merge"
+destination = "terminal"
+preserve = ["settings/**", ".portable"]
+
+[packages.alacritty]
+enabled = true
+required = true
+source_type = "github_release"
+source = "alacritty/alacritty"
+asset_pattern = "-portable\\.exe$"
+install_type = "file"
+destination = "alacritty/alacritty.exe"
+
+[packages.zellij]
+enabled = true
+required = true
+source_type = "github_release"
+source = "zellij-org/zellij"
+asset_pattern = "^zellij-x86_64-pc-windows-msvc\\.zip$"
+install_type = "zip_select"
+destination = "alacritty"
+include = ["zellij.exe", "zellij-terminal.exe"]
+
+[packages.clink]
+enabled = true
+required = true
+source_type = "github_release"
+source = "chrisant996/clink"
+asset_pattern = "^clink\\.[0-9].*\\.zip$"
+install_type = "zip_merge"
+destination = "clink"
+preserve = ["oh-my-posh.lua"]
+
+[packages.conemu]
+enabled = true
+required = false
+source_type = "github_release"
+source = "ConEmu/ConEmu"
+asset_pattern = "^ConEmuPack\\..*\\.7z$"
+install_type = "archive_merge"
+destination = "conemu"
+preserve = ["ConEmu.xml"]
+
+[packages.busybox64u]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://frippery.org/files/busybox/busybox64u.exe"
+install_type = "file"
+destination = "_GNU_Utils/_BUSYBOX_64U/busybox64u.exe"
+
+# ---------------------------------------------------------------------------
+# _Tools / Program Folders
+# ---------------------------------------------------------------------------
+
+[packages.cmake]
+enabled = true
+required = false
+source_type = "github_release"
+source = "Kitware/CMake"
+asset_pattern = "windows-x86_64\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/cmake"
+executable = "cmake.exe"
+strip_root = true
+
+[packages.conan]
+enabled = true
+required = false
+source_type = "github_release"
+source = "conan-io/conan"
+asset_pattern = "windows-x86_64\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/conan"
+executable = "conan.exe"
+strip_root = true
+
+[packages.doxygen]
+enabled = true
+required = false
+source_type = "github_release"
+source = "doxygen/doxygen"
+asset_pattern = "windows\\.x64\\.bin\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/doxygen"
+executable = "doxygen.exe"
+strip_root = true
+
+[packages.helix]
+enabled = true
+required = false
+source_type = "github_release"
+source = "helix-editor/helix"
+asset_pattern = "x86_64-windows\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/helix"
+executable = "hx.exe"
+strip_root = true
+
+[packages.notepadpp]
+enabled = true
+required = false
+source_type = "github_release"
+source = "notepad-plus-plus/notepad-plus-plus"
+asset_pattern = "portable\\.x64\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/notepad++"
+executable = "notepad++.exe"
+strip_root = true
+
+[packages.neovim]
+enabled = true
+required = false
+source_type = "github_release"
+source = "neovim/neovim"
+asset_pattern = "^nvim-win64\\.zip$"
+install_type = "program_folder"
+destination = "_Tools/nvim"
+executable = "nvim.exe"
+strip_root = true
+
+[packages.portable_git]
+enabled = true
+required = false
+source_type = "github_release"
+source = "git-for-windows/git"
+asset_pattern = "^PortableGit-.*64-bit\\.7z\\.exe$"
+install_type = "program_folder"
+destination = "_Tools/PortableGit"
+executable = "git-bash.exe"
+strip_root = true
+notes = "Only if Git for Windows publishes a matching portable self-extracting archive. Verify asset matching on current release."
+
+[packages.swigwin]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://sourceforge.net/projects/swig/files/swigwin/swigwin-4.5.1/swigwin-4.5.1.zip/download"
+install_type = "program_folder"
+destination = "_Tools/swigwin"
+executable = "swig.exe"
+strip_root = true
+notes = "Official SWIG for Windows 4.5.1 ZIP from SourceForge."
+
+[packages.graphviz]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/windows_10_cmake_Release_Graphviz-16.1.1-win64.zip"
+asset_pattern = ""
+install_type = "program_folder"
+destination = "_Tools/graphviz"
+executable = "dot.exe"
+strip_root = true
+notes = "Graphviz 16.1.1 Windows x64 CMake Release ZIP. Full package tree is preserved, including bin and bundled runtime DLLs."
+
+[packages.cppcheck]
+enabled = true
+required = false
+source_type = "github_release"
+source = "cppcheck-opensource/cppcheck"
+asset_pattern = "^cppcheck-[0-9.]+-x64-Setup\\.msi$"
+install_type = "program_folder"
+destination = "_Tools/Cppcheck"
+executable = "cppcheck.exe"
+strip_root = true
+notes = "Official Windows x64 MSI from the Cppcheck GitHub release; extracted with msiexec administrative mode from PFiles\\Cppcheck, with PFiles\\System64 runtime DLLs copied alongside the executable."
+
+[packages.vscode]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://update.code.visualstudio.com/latest/win32-x64-archive/stable"
+install_type = "program_folder"
+destination = "_Tools/vscode"
+executable = "Code.exe"
+strip_root = true
+preserve = ["data/**"]
+notes = "Official Microsoft Windows x64 ZIP archive; portable mode uses the local data directory."
+
+[packages.ccache]
+enabled = true
+required = false
+source_type = "github_release"
+source = "ccache/ccache"
+asset_pattern = "windows-x86_64\\.zip$"
+install_type = "executable"
+destination = "_Tools/ccache.exe"
+executable = "ccache.exe"
+
+[packages.ninja]
+enabled = true
+required = false
+source_type = "github_release"
+source = "ninja-build/ninja"
+asset_pattern = "^ninja-win\\.zip$"
+install_type = "executable"
+destination = "_Tools/ninja.exe"
+executable = "ninja.exe"
+
+[packages.typst]
+enabled = true
+required = false
+source_type = "github_release"
+source = "typst/typst"
+asset_pattern = "^typst-x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/typst.exe"
+executable = "typst.exe"
+
+[packages.fd]
+enabled = true
+required = false
+source_type = "github_release"
+source = "sharkdp/fd"
+asset_pattern = "x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/fd.exe"
+executable = "fd.exe"
+
+[packages.ripgrep]
+enabled = true
+required = false
+source_type = "github_release"
+source = "BurntSushi/ripgrep"
+asset_pattern = "x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/rg.exe"
+executable = "rg.exe"
+
+[packages.fzf]
+enabled = true
+required = false
+source_type = "github_release"
+source = "junegunn/fzf"
+asset_pattern = "windows_amd64\\.zip$"
+install_type = "executable"
+destination = "_Tools/fzf.exe"
+executable = "fzf.exe"
+
+[packages.hyperfine]
+enabled = true
+required = false
+source_type = "github_release"
+source = "sharkdp/hyperfine"
+asset_pattern = "x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/hyperfine.exe"
+executable = "hyperfine.exe"
+
+[packages.lazygit]
+enabled = true
+required = false
+source_type = "github_release"
+source = "jesseduffield/lazygit"
+asset_pattern = "windows_x86_64\\.zip$"
+install_type = "executable"
+destination = "_Tools/lazygit.exe"
+executable = "lazygit.exe"
+
+[packages.nushell]
+enabled = true
+required = false
+source_type = "github_release"
+source = "nushell/nushell"
+asset_pattern = "x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/nu.exe"
+executable = "nu.exe"
+
+[packages.aria2]
+enabled = true
+required = false
+source_type = "github_release"
+source = "aria2/aria2"
+asset_pattern = "win-64bit-build1\\.zip$"
+install_type = "executable"
+destination = "_Tools/aria2c.exe"
+executable = "aria2c.exe"
+
+
+[packages.ruff]
+enabled = true
+required = false
+source_type = "github_release"
+source = "astral-sh/ruff"
+asset_pattern = "^ruff-x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/ruff.exe"
+executable = "ruff.exe"
+
+[packages.uv]
+enabled = true
+required = false
+source_type = "github_release"
+source = "astral-sh/uv"
+asset_pattern = "^uv-x86_64-pc-windows-msvc\\.zip$"
+install_type = "zip_select"
+destination = "_Tools"
+include = ["uv.exe", "uvx.exe", "uvw.exe"]
+rename = {}
+
+
+# ---------------------------------------------------------------------------
+# Additional README standalone utilities
+# ---------------------------------------------------------------------------
+
+[packages.jom]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://download.qt.io/official_releases/jom/jom.zip"
+install_type = "executable"
+destination = "_Tools/jom.exe"
+executable = "jom.exe"
+
+[packages.just]
+enabled = true
+required = false
+source_type = "github_release"
+source = "casey/just"
+asset_pattern = "^just-[0-9.]+-x86_64-pc-windows-msvc\\.zip$"
+install_type = "executable"
+destination = "_Tools/just.exe"
+executable = "just.exe"
+
+[packages.pandoc]
+enabled = true
+required = false
+source_type = "github_release"
+source = "jgm/pandoc"
+asset_pattern = "windows-x86_64\\.zip$"
+install_type = "executable"
+destination = "_Tools/pandoc.exe"
+executable = "pandoc.exe"
+
+[packages.fs]
+enabled = true
+required = false
+source_type = "github_release"
+source = "harshn05/fs"
+asset_pattern = "^fs\\.exe$"
+install_type = "file"
+destination = "_Tools/fs.exe"
+notes = "User's own Folder Size Explorer CLI release; the GitHub release asset is already the final executable, so copy it directly rather than trying to extract it."
+
+[packages.nano]
+enabled = true
+required = false
+source_type = "winget"
+source = "GNU.Nano"
+asset_pattern = ""
+install_type = "file"
+destination = "_Tools/nano.exe"
+executable = "nano.exe"
+architecture = "neutral"
+notes = "WinGet GNU.Nano manifest declares a portable, architecture-neutral nano.exe. Download only; no system installation."
+
+[packages.yazi]
+enabled = true
+required = false
+source_type = "github_release"
+source = "sxyazi/yazi"
+asset_pattern = "^yazi-x86_64-pc-windows-msvc\\.zip$"
+install_type = "zip_select"
+destination = "_Tools"
+include = ["yazi.exe", "ya.exe"]
+
+[packages.seven_zip]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://www.7-zip.org/a/7z2606-x64.msi"
+install_type = "msi_tool"
+destination = "_Tools"
+executable = "7z.exe"
+notes = "Official x64 7-Zip MSI; administrative extraction copies 7z.exe and 7z.dll."
+
+[packages.clang_format]
+enabled = true
+required = false
+source_type = "direct"
+source = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.5/LLVM-23.1.5-win64.msi"
+install_type = "msi_tool"
+destination = "_Tools"
+executable = "clang-format.exe"
+notes = "Official LLVM x64 MSI; administrative extraction copies clang-format.exe and its LLVM runtime DLLs."
+
+
+[packages.tinta]
+enabled = true
+required = false
+source_type = "github_release"
+source = "oipoistar/tinta"
+asset_pattern = "^tinta\\.exe$"
+install_type = "file"
+destination = "_Tools/tinta.exe"
+
+
+[packages.tokei]
+enabled = true
+required = false
+source_type = "winget"
+source = "XAMPPRocky.Tokei"
+asset_pattern = ""
+install_type = "file"
+destination = "_Tools/tokei.exe"
+notes = "Downloaded as the x64 portable package through winget download; current WinGet manifest declares portable installer version 12.1.2."
+
+
+[packages.zstd]
+enabled = true
+required = false
+source_type = "github_release"
+source = "meta/zstd"
+asset_pattern = "^zstd-v[0-9.]+-win64\\.zip$"
+install_type = "executable"
+destination = "_Tools/zstd.exe"
+executable = "zstd.exe"
+notes = "Official upstream Windows x64 binary ZIP from meta/zstd; source release also includes source archives, so the asset regex explicitly selects the win64 binary ZIP."
+
+[packages.cpldd]
+enabled = true
+required = false
+source_type = "github_release"
+source = "harshn05/cpldd"
+asset_pattern = "^cpldd\\.zip$"
+install_type = "zip_select"
+destination = "_Tools"
+include = ["cpldd.exe"]
+notes = "Downloads the latest cpldd.zip release asset and extracts only cpldd.exe into _Tools; cpldd.py and all other archive contents are intentionally omitted."
+
+
+# ---------------------------------------------------------------------------
+# MSYS2 utilities: download official binary packages and extract only selected
+# files into _GNU_Utils/_MSYS2. No MSYS2 installation or pacman is required.
+# ---------------------------------------------------------------------------
+
+[packages.msys2_axel]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "msys/axel"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["usr/bin/axel.exe"]
+
+[packages.msys2_runtime]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "msys/msys2-runtime"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = [
+  "usr/bin/cygpath.exe",
+  "usr/bin/ldd.exe",
+  "usr/bin/strace.exe",
+  "usr/bin/msys-2.0.dll",
+]
+
+[packages.msys2_libopenssl]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "msys/libopenssl"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = [
+  "usr/bin/msys-crypto-4.dll",
+  "usr/bin/msys-ssl-4.dll",
+]
+
+[packages.msys2_tree]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "msys/tree"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["usr/bin/tree.exe"]
+
+[packages.msys2_upx]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "ucrt64/mingw-w64-ucrt-x86_64-upx"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["ucrt64/bin/upx.exe"]
+
+[packages.msys2_ntldd]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "ucrt64/mingw-w64-ucrt-x86_64-ntldd"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["ucrt64/bin/ntldd.exe"]
+
+[packages.msys2_libstdcxx]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "ucrt64/mingw-w64-ucrt-x86_64-libstdc++"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["ucrt64/bin/libstdc++-6.dll"]
+
+[packages.msys2_libwinpthread]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "ucrt64/mingw-w64-ucrt-x86_64-libwinpthread"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["ucrt64/bin/libwinpthread-1.dll"]
+
+[packages.msys2_libgcc]
+enabled = true
+required = false
+source_type = "msys2_package"
+source = "ucrt64/mingw-w64-ucrt-x86_64-libgcc"
+asset_pattern = ""
+install_type = "msys2_select"
+destination = "_GNU_Utils/_MSYS2"
+include = ["ucrt64/bin/libgcc_s_seh-1.dll"]
