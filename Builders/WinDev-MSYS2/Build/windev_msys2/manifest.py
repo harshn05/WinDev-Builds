@@ -15,18 +15,14 @@ def write_manifest(
     manifest = {
         "product": "WinDev-MSYS2",
         "build_id": build_id,
+        "build_status": "completed",
         "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "update_policy": "pinned-installer-plus-current-pacman-repositories",
         "installer": installer_info,
         "requested_packages": packages,
-        "installed_packages": [
-            line for line in installed_inventory.splitlines() if line.strip()
-        ],
+        "installed_packages": [line for line in installed_inventory.splitlines() if line.strip()],
         "builder": "Python standard library",
     }
     path = output_root / "Build-Manifest.json"
-    path.write_text(
-        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     return path

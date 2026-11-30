@@ -1,11 +1,13 @@
 from __future__ import annotations
 
-import argparse
-import json
 import shutil
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
+from .build_state import (
+    cleanup_build_artifacts, clean_incomplete_builds,
+    write_build_status, write_staging_status,
+)
 from .config import load_config
 from .integration import install_profile_loader
 from .installer import download_installer, extract_sfx
@@ -22,7 +24,19 @@ def _find_repo_root(explicit: Path) -> Path:
     return root
 
 
-def run(args: argparse.Namespace) -> int:
+def _new_build_id(output_root: Path) -> str:
+    base = datetime.now().strftime("%Y%m%d-%H%M%S")
+    candidate, suffix = base, 1
+    while (
+        (output_root / "Staging" / f"WinDev-MSYS2-{candidate}").exists()
+        or (output_root / "Build-Status" / f"WinDev-MSYS2-{candidate}.json").exists()
+    ):
+        candidate = f"{base}-{suffix:02d}"
+        suffix += 1
+    return candidate
+
+
+def run(args) -> int:
     build_dir = Path(__file__).resolve().parents[1]
     repo_root = _find_repo_root(args.repo_root)
     config = load_config(build_dir / "config" / "packages.toml")
@@ -47,77 +61,123 @@ def run(args: argparse.Namespace) -> int:
         return 0
 
     if args.action == "clean":
-        work = output_root / "Work" / "MSYS2"
-        if work.exists():
-            shutil.rmtree(work)
-            print(f"[WinDev] Removed work directory: {work}")
-        else:
-            print("[WinDev] No MSYS2 work directory to clean.")
+        print("[WinDev] Cleaning incomplete MSYS2 build artifacts.")
+        print("[WinDev] Do not run clean while an MSYS2 build is active.")
+        removed = clean_incomplete_builds(output_root)
+        for path in removed:
+            print(f"[WinDev] Removed: {path}")
+        if not removed:
+            print("[WinDev] No incomplete MSYS2 build artifacts found.")
+        print("[WinDev] Completed staging builds, downloads, logs, and status history were preserved.")
         return 0
 
-    build_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    logger = make_logger(output_root / "Logs" / "WinDev-MSYS2-Build.log")
+    build_id = _new_build_id(output_root)
+    started_at = datetime.now(timezone.utc).isoformat()
+    log_path = output_root / "Logs" / f"WinDev-MSYS2-{build_id}.log"
+    logger = make_logger(log_path)
     downloads = output_root / "Downloads"
     work_parent = output_root / "Work" / "MSYS2" / build_id
-    stage_root = output_root / "Staging" / f"WinDev-MSYS2-{build_id}"
-    stage_root.mkdir(parents=True, exist_ok=False)
-    work_parent.mkdir(parents=True, exist_ok=False)
+    staging_parent = output_root / "Staging"
+    final_stage = staging_parent / f"WinDev-MSYS2-{build_id}"
+    temporary_stage = staging_parent / f".WinDev-MSYS2-{build_id}.building"
 
-    logger.info("Starting WinDev-MSYS2 build %s", build_id)
-    logger.info("Repository: %s", repo_root)
-    logger.info("Staging: %s", stage_root)
-
-    installer_path = downloads / config["installer"]["filename"]
-    status, digest = download_installer(
-        config["installer"]["url"], installer_path, logger
-    )
-    msys_work = extract_sfx(installer_path, work_parent, logger)
-
-    if config["build"]["initialize_shell"]:
-        initialize(msys_work, logger)
-    if config["build"]["update_system"]:
-        update_system(msys_work, logger)
-
-    install_packages(msys_work, config["packages"], logger)
-    inventory = query_packages(msys_work, logger)
-
-    # Remove downloaded package archives before staging, but preserve pacman's
-    # local database under var/lib/pacman.
-    if config["build"]["remove_pacman_cache"]:
-        cache = msys_work / "var" / "cache" / "pacman" / "pkg"
-        if cache.is_dir():
-            shutil.rmtree(cache)
-            cache.mkdir(parents=True, exist_ok=True)
-            logger.info("Removed pacman package cache")
-
-    added_loader = install_profile_loader(msys_work)
-    logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
-
-    validate(msys_work, config["required_paths"], config["packages"])
-    for package in config["packages"]:
-        if not any(line.split()[0] == package for line in inventory.splitlines() if line.strip()):
-            raise RuntimeError(f"Requested package is not installed according to pacman -Q: {package}")
-
-    staged_msys = stage_root / "WinDev-MSYS2"
-    shutil.copytree(msys_work, staged_msys)
-    manifest_path = write_manifest(
-        staged_msys,
-        build_id,
-        {
-            "version": config["installer"]["version"],
-            "url": config["installer"]["url"],
-            "filename": installer_path.name,
-            "download_status": status,
-            "sha256": digest,
-        },
-        config["packages"],
-        inventory,
+    write_build_status(
+        output_root, build_id, "building", started_at_utc=started_at,
+        staging_path=str(final_stage), work_path=str(work_parent),
+        log_path=str(log_path), keep_work=args.keep_work,
     )
 
-    logger.info("Staged MSYS2: %s", staged_msys)
-    logger.info("Manifest: %s", manifest_path)
-    logger.info("Build completed. Source WinDev-MSYS2 was not modified.")
+    try:
+        downloads.mkdir(parents=True, exist_ok=True)
+        work_parent.mkdir(parents=True, exist_ok=False)
+        staging_parent.mkdir(parents=True, exist_ok=True)
+        logger.info("Starting WinDev-MSYS2 build %s", build_id)
+        logger.info("Repository: %s", repo_root)
+        logger.info("Temporary staging: %s", temporary_stage)
+        logger.info("Final staging: %s", final_stage)
 
-    if not args.keep_work:
-        shutil.rmtree(work_parent, ignore_errors=True)
-    return 0
+        installer_path = downloads / config["installer"]["filename"]
+        download_status, digest = download_installer(config["installer"]["url"], installer_path, logger)
+        msys_work = extract_sfx(installer_path, work_parent, logger)
+
+        if config["build"]["initialize_shell"]:
+            initialize(msys_work, logger)
+        if config["build"]["update_system"]:
+            update_system(msys_work, logger)
+
+        install_packages(msys_work, config["packages"], logger)
+        inventory = query_packages(msys_work, logger)
+
+        # Remove downloaded archives but preserve pacman's local package database.
+        if config["build"]["remove_pacman_cache"]:
+            cache = msys_work / "var" / "cache" / "pacman" / "pkg"
+            if cache.is_dir():
+                shutil.rmtree(cache)
+                cache.mkdir(parents=True, exist_ok=True)
+                logger.info("Removed pacman package cache")
+
+        added_loader = install_profile_loader(msys_work)
+        logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
+
+        validate(msys_work, config["required_paths"], config["packages"])
+        installed_names = {
+            parts[0] for line in inventory.splitlines()
+            if (parts := line.split())
+        }
+        for package in config["packages"]:
+            if package not in installed_names:
+                raise RuntimeError(f"Requested package is not installed according to pacman -Q: {package}")
+
+        # Build in a hidden temporary directory. Publish only after validation.
+        temporary_stage.mkdir(parents=True, exist_ok=False)
+        staged_msys = temporary_stage / "WinDev-MSYS2"
+        shutil.copytree(msys_work, staged_msys)
+        manifest_path = write_manifest(
+            staged_msys, build_id,
+            {
+                "version": config["installer"]["version"],
+                "url": config["installer"]["url"],
+                "filename": installer_path.name,
+                "download_status": download_status,
+                "sha256": digest,
+            },
+            config["packages"], inventory,
+        )
+        validate(staged_msys, config["required_paths"], config["packages"])
+        write_staging_status(temporary_stage, build_id)
+
+        # Same-volume rename atomically publishes the completed build folder.
+        temporary_stage.replace(final_stage)
+        write_build_status(
+            output_root, build_id, "completed", started_at_utc=started_at,
+            staging_path=str(final_stage), work_path=str(work_parent),
+            log_path=str(log_path), keep_work=args.keep_work,
+        )
+        logger.info("Staged MSYS2: %s", final_stage / "WinDev-MSYS2")
+        logger.info("Manifest: %s", final_stage / "WinDev-MSYS2" / manifest_path.name)
+        logger.info("Build completed. Source WinDev-MSYS2 was not modified.")
+        return 0
+
+    except KeyboardInterrupt:
+        logger.warning("Build cancelled by user.")
+        cleanup_build_artifacts(temporary_stage, final_stage, work_parent, keep_work=args.keep_work)
+        write_build_status(
+            output_root, build_id, "cancelled", started_at_utc=started_at,
+            staging_path=str(final_stage), work_path=str(work_parent),
+            log_path=str(log_path), keep_work=args.keep_work,
+            error="Cancelled by user (Ctrl+C).",
+        )
+        raise
+    except Exception as exc:
+        logger.exception("Build failed: %s", exc)
+        cleanup_build_artifacts(temporary_stage, final_stage, work_parent, keep_work=args.keep_work)
+        write_build_status(
+            output_root, build_id, "failed", started_at_utc=started_at,
+            staging_path=str(final_stage), work_path=str(work_parent),
+            log_path=str(log_path), keep_work=args.keep_work,
+            error=f"{type(exc).__name__}: {exc}",
+        )
+        raise
+    finally:
+        if not args.keep_work and work_parent.exists():
+            shutil.rmtree(work_parent, ignore_errors=True)

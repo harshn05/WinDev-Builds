@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from windev_msys2.build_state import (
+    cleanup_build_artifacts, clean_incomplete_builds,
+    write_build_status, write_staging_status,
+)
 from windev_msys2.config import load_config
 from windev_msys2.integration import install_profile_loader
-
 
 BUILD = Path(__file__).resolve().parents[1]
 
@@ -14,10 +18,7 @@ BUILD = Path(__file__).resolve().parents[1]
 class BuilderTests(unittest.TestCase):
     def test_smoke_test_inventory_is_deliberately_small(self):
         config = load_config(BUILD / "config" / "packages.toml")
-        self.assertEqual(
-            config["packages"],
-            ["axel", "mingw-w64-ucrt-x86_64-ntldd"],
-        )
+        self.assertEqual(config["packages"], ["axel", "mingw-w64-ucrt-x86_64-ntldd"])
 
     def test_profile_loader_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -30,6 +31,61 @@ class BuilderTests(unittest.TestCase):
             content = profile.read_text(encoding="utf-8")
             self.assertEqual(content.count("WinDev - Load MSYS2 Custom Profile"), 1)
             self.assertIn("_Toolchains/msys2-profile.sh", content)
+
+    def test_build_status_is_atomically_updated(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            status = write_build_status(root, "id1", "building", started_at_utc="now")
+            self.assertEqual(json.loads(status.read_text())['status'], "building")
+            write_build_status(root, "id1", "completed", started_at_utc="now")
+            self.assertEqual(json.loads(status.read_text())['status'], "completed")
+            self.assertFalse(status.with_name(status.name + ".tmp").exists())
+
+    def test_failed_build_cleanup_removes_staging_and_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            temp_stage, final_stage, work = (root / n for n in ("temp", "final", "work"))
+            for path in (temp_stage, final_stage, work):
+                path.mkdir()
+            cleanup_build_artifacts(temp_stage, final_stage, work, keep_work=False)
+            self.assertFalse(temp_stage.exists())
+            self.assertFalse(final_stage.exists())
+            self.assertFalse(work.exists())
+
+    def test_keep_work_preserves_work_but_removes_partial_staging(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            temp_stage, final_stage, work = (root / n for n in ("temp", "final", "work"))
+            temp_stage.mkdir()
+            work.mkdir()
+            cleanup_build_artifacts(temp_stage, final_stage, work, keep_work=True)
+            self.assertFalse(temp_stage.exists())
+            self.assertTrue(work.exists())
+
+    def test_clean_preserves_completed_and_marks_building_as_abandoned(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staging = root / "Staging"
+            complete = staging / "WinDev-MSYS2-complete"
+            incomplete = staging / ".WinDev-MSYS2-interrupted.building"
+            complete.mkdir(parents=True)
+            incomplete.mkdir()
+            work = root / "Work" / "MSYS2" / "partial"
+            work.mkdir(parents=True)
+            status = write_build_status(root, "interrupted", "building", started_at_utc="now")
+            removed = clean_incomplete_builds(root)
+            self.assertTrue(complete.exists())
+            self.assertFalse(incomplete.exists())
+            self.assertFalse(work.exists())
+            self.assertEqual(json.loads(status.read_text())['status'], "abandoned")
+            self.assertGreaterEqual(len(removed), 2)
+
+    def test_staging_completion_marker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            marker = write_staging_status(Path(temporary), "id2")
+            payload = json.loads(marker.read_text(encoding="utf-8"))
+            self.assertEqual(payload["status"], "completed")
+            self.assertEqual(payload["build_id"], "id2")
 
 
 if __name__ == "__main__":
