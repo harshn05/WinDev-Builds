@@ -22,6 +22,7 @@ WinDev-Builds
             |
             +-- Build.cmd
             +-- bootstrap.cmd
+            +-- bootstrap.py
             +-- build.py
             +-- config
             +-- runtime
@@ -65,7 +66,7 @@ Builders\WinDev-Base\Build\Build.cmd build --jobs 6 --repo-root "%CD%"
 
 4. EMBEDDED PYTHON BOOTSTRAP
 
-If Build\runtime\python.exe is missing, Build.cmd invokes bootstrap.cmd.
+If Builders\WinDev-Base\Build\runtime\python.exe is missing, Build.cmd invokes bootstrap.cmd.
 
 The bootstrap script:
 
