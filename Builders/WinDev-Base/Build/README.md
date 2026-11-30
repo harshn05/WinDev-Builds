@@ -21,10 +21,10 @@ WinPython, MSYS2 Python, pip, or third-party Python packages.
 From the repository root:
 
 ```bat
-Build\Build.cmd plan
-Build\Build.cmd validate
-Build\Build.cmd build
-Build\Build.cmd build --jobs 6
+Builders\WinDev-Base\Build\Build.cmd plan --repo-root "%CD%"
+Builders\WinDev-Base\Build\Build.cmd validate --repo-root "%CD%"
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%"
+Builders\WinDev-Base\Build\Build.cmd build --jobs 6 --repo-root "%CD%"
 ```
 
 `--jobs` controls concurrent package downloads. The default is 4.
@@ -75,7 +75,7 @@ Build\Build.cmd build --jobs 6
 On any Python 3.11+ development interpreter:
 
 ```bat
-python -m unittest discover -s Build\tests -v
+python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
 ```
 
 The embedded runtime is currently selected dynamically from python.org's
@@ -114,7 +114,7 @@ x64/universal Marketplace versions, download VSIX packages, and write SHA-256
 metadata:
 
 ```bat
-Build\\Build.cmd freeze-vscode
+Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
 ```
 
 The command writes VSIX files, a copied `extensions.txt`, and
