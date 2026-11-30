@@ -1,20 +1,125 @@
 [installer]
-# Pinned official MSYS2 Base SFX release. Approx. 41 MiB.
+# Pinned official MSYS2 Base SFX release.
 version = "20261120"
 url = "https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20261120.sfx.exe"
 filename = "msys2-base-x86_64-20261120.sfx.exe"
 
 [build]
-# MSYS2 recommends a full update, which may download additional packages.
+# MSYS2 recommends a full update. Core updates can terminate their shell,
+# so the builder performs two fresh-shell update passes.
 update_system = true
 remove_pacman_cache = true
 initialize_shell = true
 
 [packages]
-# Deliberately tiny smoke-test inventory. Expand only after this builder works.
+# Full WinDev package inventory: 96 explicit package targets.
+# Keep these as concrete package names so post-install pacman -Q
+# verification can confirm every requested item.
 names = [
+  # MSYS runtime utilities
   "axel",
+  "make",
+  "tree",
+  "bc",
+  "bison",
+  "diffutils",
+  "dos2unix",
+  "flex",
+  "m4",
+  "patch",
+  "sharutils",
+  "zip",
+  "unrar",
+
+  # UCRT64 scientific, graphics, IDE and development packages
+  "mingw-w64-ucrt-x86_64-vtk",
+  "mingw-w64-ucrt-x86_64-itk",
+  "mingw-w64-ucrt-x86_64-muparser",
+  "mingw-w64-ucrt-x86_64-armadillo",
+  "mingw-w64-ucrt-x86_64-cmake-gui",
+  "mingw-w64-ucrt-x86_64-gcc",
+  "mingw-w64-ucrt-x86_64-gcc-fortran",
+  "mingw-w64-ucrt-x86_64-cli11",
+  "mingw-w64-ucrt-x86_64-openvr",
+  "mingw-w64-ucrt-x86_64-anari-sdk",
+  "mingw-w64-ucrt-x86_64-boost",
+  "mingw-w64-ucrt-x86_64-seacas",
+  "mingw-w64-ucrt-x86_64-adios2",
+  "mingw-w64-ucrt-x86_64-gl2ps",
+  "mingw-w64-ucrt-x86_64-proj",
+  "mingw-w64-ucrt-x86_64-openslide",
+  "mingw-w64-ucrt-x86_64-eigen3",
+  "mingw-w64-ucrt-x86_64-utf8cpp",
+  "mingw-w64-ucrt-x86_64-exprtk",
+  "mingw-w64-ucrt-x86_64-nlohmann-json",
+  "mingw-w64-ucrt-x86_64-gtest",
+  "mingw-w64-ucrt-x86_64-wxwidgets3.2-msw",
+  "mingw-w64-ucrt-x86_64-git-gui",
+  "mingw-w64-ucrt-x86_64-graphviz",
+  "mingw-w64-ucrt-x86_64-doxygen",
   "mingw-w64-ucrt-x86_64-ntldd",
+  "mingw-w64-ucrt-x86_64-opencv",
+  "mingw-w64-ucrt-x86_64-upx",
+  "mingw-w64-ucrt-x86_64-octave",
+  "mingw-w64-ucrt-x86_64-codeblocks",
+  "mingw-w64-ucrt-x86_64-qt-creator",
+  "mingw-w64-ucrt-x86_64-indent",
+  "mingw-w64-ucrt-x86_64-putty",
+  "mingw-w64-ucrt-x86_64-clang",
+  "mingw-w64-ucrt-x86_64-clang-tools-extra",
+  "mingw-w64-ucrt-x86_64-llvm-openmp",
+  "mingw-w64-ucrt-x86_64-ninja",
+
+  # Expanded members of mingw-w64-ucrt-x86_64-toolchain group.
+  # GCC is already listed above.
+  "mingw-w64-ucrt-x86_64-binutils",
+  "mingw-w64-ucrt-x86_64-libgomp",
+  "mingw-w64-ucrt-x86_64-libstdc++",
+  "mingw-w64-ucrt-x86_64-crt",
+  "mingw-w64-ucrt-x86_64-gdb",
+  "mingw-w64-ucrt-x86_64-headers",
+  "mingw-w64-ucrt-x86_64-libwinpthread",
+  "mingw-w64-ucrt-x86_64-winpthreads",
+
+  # Expanded Qt6 group, deliberately excluding qt6-doc (large docs package).
+  "mingw-w64-ucrt-x86_64-qt6-3d",
+  "mingw-w64-ucrt-x86_64-qt6-5compat",
+  "mingw-w64-ucrt-x86_64-qt6-activeqt",
+  "mingw-w64-ucrt-x86_64-qt6-base",
+  "mingw-w64-ucrt-x86_64-qt6-charts",
+  "mingw-w64-ucrt-x86_64-qt6-connectivity",
+  "mingw-w64-ucrt-x86_64-qt6-datavis3d",
+  "mingw-w64-ucrt-x86_64-qt6-declarative",
+  "mingw-w64-ucrt-x86_64-qt6-graphs",
+  "mingw-w64-ucrt-x86_64-qt6-grpc",
+  "mingw-w64-ucrt-x86_64-qt6-httpserver",
+  "mingw-w64-ucrt-x86_64-qt6-imageformats",
+  "mingw-w64-ucrt-x86_64-qt6-languageserver",
+  "mingw-w64-ucrt-x86_64-qt6-location",
+  "mingw-w64-ucrt-x86_64-qt6-lottie",
+  "mingw-w64-ucrt-x86_64-qt6-mqtt",
+  "mingw-w64-ucrt-x86_64-qt6-multimedia",
+  "mingw-w64-ucrt-x86_64-qt6-networkauth",
+  "mingw-w64-ucrt-x86_64-qt6-pdf",
+  "mingw-w64-ucrt-x86_64-qt6-positioning",
+  "mingw-w64-ucrt-x86_64-qt6-quick3d",
+  "mingw-w64-ucrt-x86_64-qt6-quick3dphysics",
+  "mingw-w64-ucrt-x86_64-qt6-quickeffectmaker",
+  "mingw-w64-ucrt-x86_64-qt6-quicktimeline",
+  "mingw-w64-ucrt-x86_64-qt6-remoteobjects",
+  "mingw-w64-ucrt-x86_64-qt6-scxml",
+  "mingw-w64-ucrt-x86_64-qt6-sensors",
+  "mingw-w64-ucrt-x86_64-qt6-serialbus",
+  "mingw-w64-ucrt-x86_64-qt6-serialport",
+  "mingw-w64-ucrt-x86_64-qt6-shadertools",
+  "mingw-w64-ucrt-x86_64-qt6-speech",
+  "mingw-w64-ucrt-x86_64-qt6-svg",
+  "mingw-w64-ucrt-x86_64-qt6-tools",
+  "mingw-w64-ucrt-x86_64-qt6-translations",
+  "mingw-w64-ucrt-x86_64-qt6-virtualkeyboard",
+  "mingw-w64-ucrt-x86_64-qt6-webchannel",
+  "mingw-w64-ucrt-x86_64-qt6-websockets",
+  "mingw-w64-ucrt-x86_64-qt6-webview",
 ]
 
 [validation]
@@ -22,6 +127,9 @@ required_paths = [
   "usr/bin/bash.exe",
   "usr/bin/pacman.exe",
   "usr/bin/msys-2.0.dll",
-  "ucrt64/bin/ntldd.exe",
   "usr/bin/axel.exe",
+  "usr/bin/make.exe",
+  "ucrt64/bin/ntldd.exe",
+  "ucrt64/bin/g++.exe",
+  "ucrt64/bin/ninja.exe",
 ]

@@ -21,9 +21,33 @@ from windev_msys2.integration import install_profile_loader
 
 
 class BuilderTests(unittest.TestCase):
-    def test_smoke_test_inventory_is_deliberately_small(self):
+    def test_full_package_inventory_is_configured(self):
         config = load_config(BUILD / "config" / "packages.toml")
-        self.assertEqual(config["packages"], ["axel", "mingw-w64-ucrt-x86_64-ntldd"])
+        packages = config["packages"]
+        package_set = set(packages)
+
+        self.assertEqual(len(packages), 96)
+        self.assertEqual(len(packages), len(package_set))
+        self.assertTrue({
+            "axel", "make", "tree", "bc", "bison", "diffutils",
+            "dos2unix", "flex", "m4", "patch", "sharutils", "zip", "unrar",
+        }.issubset(package_set))
+        self.assertIn("mingw-w64-ucrt-x86_64-vtk", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-itk", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-gcc-fortran", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-ninja", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-wxwidgets3.2-msw", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-qt6-base", package_set)
+        self.assertIn("mingw-w64-ucrt-x86_64-qt6-webview", package_set)
+
+        # Use concrete package names instead of groups/virtual targets so
+        # cli.py's exact pacman -Q verification remains valid.
+        self.assertNotIn("mingw-w64-ucrt-x86_64-toolchain", package_set)
+        self.assertNotIn("mingw-w64-ucrt-x86_64-qt6", package_set)
+        self.assertNotIn("mingw-w64-ucrt-x86_64-wxwidgets3.2", package_set)
+
+        # Avoid the large documentation package from the Qt6 group.
+        self.assertNotIn("mingw-w64-ucrt-x86_64-qt6-doc", package_set)
 
     def test_profile_loader_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:

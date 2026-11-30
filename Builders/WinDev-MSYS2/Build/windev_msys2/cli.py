@@ -43,9 +43,10 @@ def run(args) -> int:
     output_root = (args.output_root or repo_root / "Build-Output").resolve()
 
     if args.action == "plan":
-        print("WinDev-MSYS2 test build plan")
+        print("WinDev-MSYS2 build plan")
         print(f"Installer: {config['installer']['version']}")
         print(f"URL:       {config['installer']['url']}")
+        print(f"Requested package targets: {len(config['packages'])}")
         print("Packages:")
         for package in config["packages"]:
             print(f"  - {package}")
@@ -71,8 +72,6 @@ def run(args) -> int:
             print("[WinDev] Completed staging builds, downloads, logs, status history, and --keep-work directories were preserved.")
         return 0
 
-    # The lock is held for the complete build lifecycle. A concurrent clean
-    # or second build fails immediately rather than touching active work.
     with BuildLock(output_root):
         return _run_build(args, repo_root, config, output_root)
 
@@ -153,7 +152,6 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
 
         temporary_stage.replace(final_stage)
         published = True
-        # If this status write fails, retain the already-published, validated build.
         write_build_status(
             output_root, build_id, "completed", started_at_utc=started_at,
             staging_path=str(final_stage), work_path=str(work_parent),
