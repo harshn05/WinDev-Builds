@@ -19,6 +19,7 @@ from windev_msys2.build_state import (
 )
 from windev_msys2.config import load_config, resolve_package_cache_dir
 from windev_msys2.integration import install_profile_loader
+from windev_msys2.itk_patches import apply_itk_hdf5_patches
 from windev_msys2.manifest import write_manifest
 from windev_msys2.pacman_config import (
     PACMAN_CACHE_DIR, PACMAN_CACHE_LINK, render_pacman_config, temporary_pacman_config,
@@ -133,6 +134,86 @@ class BuilderTests(unittest.TestCase):
                         raise RuntimeError("simulated failure")
                 remove_link.assert_called_once_with(root / PACMAN_CACHE_LINK)
             self.assertEqual(conf.read_bytes(), original)
+
+    @staticmethod
+    def _create_itk_fixture(root: Path):
+        itk = root / "ucrt64" / "lib" / "cmake" / "ITK"
+        modules = itk / "Modules"
+        modules.mkdir(parents=True)
+        release_old = (
+            b'IMPORTED_LINK_DEPENDENT_LIBRARIES_RELEASE '
+            b'"hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared"'
+        )
+        release_data = b"line 1\n" + release_old + b"\n" + release_old + b"\n"
+        target_data = (
+            b'  INTERFACE_LINK_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared;other"\n'
+            b'  # unrelated note hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared\n'
+        )
+        module_data = (
+            b'set(ITKHDF5_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared")\n'
+        )
+        paths = {
+            "release": itk / "ITKTargets-release.cmake",
+            "target": itk / "ITKTargets.cmake",
+            "module": modules / "ITKHDF5.cmake",
+        }
+        data = {"release": release_data, "target": target_data, "module": module_data}
+        for name, path in paths.items():
+            path.write_bytes(data[name])
+        return paths, data
+
+    @staticmethod
+    def _quiet_logger():
+        class Logger:
+            def info(self, *args): pass
+            def warning(self, *args): pass
+        return Logger()
+
+    def test_itk_5_4_8_1_hdf5_patches_apply_all_three_files_and_create_backups(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths, originals = self._create_itk_fixture(root)
+            result = apply_itk_hdf5_patches(
+                root, self._quiet_logger(), itk_package_version="5.4.8-1",
+            )
+
+            self.assertEqual(result["status"], "applied")
+            self.assertEqual(result["itk_package_version"], "5.4.8-1")
+            self.assertEqual([p["replacements"] for p in result["patches"]], [2, 1, 1])
+            self.assertEqual(paths["release"].read_bytes().count(b'"hdf5_cpp;hdf5;hdf5_hl"'), 2)
+            target_bytes = paths["target"].read_bytes()
+            self.assertIn(b'INTERFACE_LINK_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl;other"', target_bytes)
+            self.assertIn(b'# unrelated note hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared', target_bytes)
+            self.assertIn(b'set(ITKHDF5_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl")', paths["module"].read_bytes())
+            for name, path in paths.items():
+                self.assertEqual(Path(str(path) + ".bak").read_bytes(), originals[name])
+
+    def test_itk_hdf5_patches_are_idempotent_and_do_not_overwrite_backups(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths, _ = self._create_itk_fixture(root)
+            first = apply_itk_hdf5_patches(root, self._quiet_logger())
+            backups = {name: Path(str(path) + ".bak").read_bytes() for name, path in paths.items()}
+            patched = {name: path.read_bytes() for name, path in paths.items()}
+            second = apply_itk_hdf5_patches(root, self._quiet_logger())
+            self.assertEqual(first["status"], "applied")
+            self.assertEqual(second["status"], "already_patched")
+            for name, path in paths.items():
+                self.assertEqual(path.read_bytes(), patched[name])
+                self.assertEqual(Path(str(path) + ".bak").read_bytes(), backups[name])
+
+    def test_itk_hdf5_patch_preflight_fails_without_partial_modification(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            paths, originals = self._create_itk_fixture(root)
+            unexpected = b'set(ITKHDF5_LIBRARIES "new-upstream-format")\n'
+            paths["module"].write_bytes(unexpected)
+            with self.assertRaisesRegex(RuntimeError, "Unexpected ITK/HDF5 metadata"):
+                apply_itk_hdf5_patches(root, self._quiet_logger(), itk_package_version="future")
+            self.assertEqual(paths["release"].read_bytes(), originals["release"])
+            self.assertEqual(paths["target"].read_bytes(), originals["target"])
+            self.assertEqual(paths["module"].read_bytes(), unexpected)
+            self.assertFalse(list(paths["release"].parent.rglob("*.bak")))
 
     def test_profile_loader_is_idempotent(self):
         with tempfile.TemporaryDirectory() as temporary:

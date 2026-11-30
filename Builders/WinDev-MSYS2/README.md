@@ -1,6 +1,6 @@
 # WinDev-MSYS2 Builder
 
-The WinDev-MSYS2 builder creates a fresh MSYS2 UCRT64 development environment for WinDev. The package inventory is based on the original `WinDev-MSYS2` setup instructions, expanded into concrete package names so the builder can verify every requested package after installation.
+The WinDev-MSYS2 builder creates a fresh MSYS2 UCRT64 development environment for WinDev. The package inventory is based on the original `WinDev-MSYS2` setup instructions, expanded into concrete package names so the builder can verify every requested package.
 
 The current manifest contains **96 explicit package targets**: 13 MSYS utilities and 83 UCRT64 packages.
 
@@ -87,6 +87,28 @@ Downloaded package archives remain in the external cache after successful, faile
 
 Pacman can reuse cached archives when the exact package version required by the current repository metadata is already present. Because MSYS2 repositories are rolling, a later build may still need newer package versions. The cache is intentionally not pruned automatically.
 
+## ITK/HDF5 CMake metadata patches
+
+After pacman installs the package inventory, the builder automatically applies the three ITK/HDF5 compatibility patches documented in [`WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_README.md`](../../WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_README.md).
+
+The patches update these installed files:
+
+| Installed file | Replacement count |
+|---|---:|
+| `ucrt64/lib/cmake/ITK/ITKTargets-release.cmake` | 2 |
+| `ucrt64/lib/cmake/ITK/ITKTargets.cmake` | 1 |
+| `ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake` | 1 |
+
+They replace the exported HDF5 linker names `hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared` with the MSYS2 UCRT64 names `hdf5_cpp;hdf5;hdf5_hl`.
+
+Before changing a file, the builder creates an adjacent `.bak` backup. Existing backups are never overwritten. The patcher preflights all three files before modifying any of them, checks the expected occurrence counts, and verifies the replacements. It is idempotent: a file already carrying the expected patch is accepted.
+
+The detailed patch note was originally prepared against ITK `5.4.6-2`. The same three metadata fixes are still required for the current MSYS2 UCRT64 ITK package `5.4.8-1` (as of 2026-11-30). The builder is not pinned to either version: it detects the installed ITK package version for the manifest and applies the patches by matching the three expected CMake metadata signatures and occurrence counts. If a later package changes those signatures or counts, the builder fails with an actionable error rather than silently publishing a partially patched runtime. The installed ITK package version and patch results are recorded in `Build-Manifest.json`.
+
+The patches are applied to the extracted MSYS2 runtime after package installation and before validation/staging. The `.bak` files are retained in the completed runtime for rollback. No project-specific `build.ninja` or generated response-file edits are required.
+
+After changing installed ITK CMake metadata, existing project build directories must be discarded and CMake must be configured again. Re-running Ninja against a previously configured build tree is not sufficient.
+
 ## Build process
 
 1. Download the configured official MSYS2 Base SFX installer.
@@ -96,11 +118,12 @@ Pacman can reuse cached archives when the exact package version required by the 
 5. Run two fresh-shell `pacman -Syuu` update passes.
 6. Install all configured package targets in one pacman transaction.
 7. Query the installed package inventory and verify every requested target.
-8. Restore the original `pacman.conf`.
-9. Install the WinDev MSYS2 profile loader.
-10. Validate the extracted runtime.
-11. Copy the runtime into a temporary staging candidate and write its build manifest.
-12. Validate the staged copy, then atomically publish it as a timestamped completed build.
+8. Apply and verify all three ITK/HDF5 CMake metadata patches, retaining `.bak` backups.
+9. Restore the original `pacman.conf` and remove the temporary cache junction.
+10. Install the WinDev MSYS2 profile loader.
+11. Validate the extracted runtime.
+12. Copy the runtime into a temporary staging candidate and write its build manifest.
+13. Validate the staged copy, then atomically publish it as a timestamped completed build.
 
 The local pacman package database is retained in the staged runtime. The downloaded package archive cache is stored separately under `Build-Output`.
 
@@ -126,7 +149,11 @@ Build-Output/
 │   └── WinDev-MSYS2-<build-id>/             (completed build)
 │       ├── Build-Status.json
 │       └── WinDev-MSYS2/
-│           └── Build-Manifest.json
+│           ├── Build-Manifest.json
+│           └── ucrt64/lib/cmake/ITK/
+│               ├── ITKTargets-release.cmake.bak
+│               ├── ITKTargets.cmake.bak
+│               └── Modules/ITKHDF5.cmake.bak
 └── Work/
     └── MSYS2/
         └── <build-id>/                      (removed by default)
@@ -182,6 +209,6 @@ From the repository root:
 python -m unittest discover -s Builders\WinDev-MSYS2\Build\tests -v
 ```
 
-The test suite covers the full configured package inventory, relative cache path validation, pacman configuration override and exact restoration, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
+The test suite covers the full configured package inventory, relative cache path validation, pacman configuration override and exact restoration, ITK/HDF5 patch occurrence checks and backup creation, idempotent patch application, failure on unexpected package metadata, profile-loader idempotency, atomic status updates, lock exclusion, cleanup behaviour, `--keep-work` preservation, staging completion markers, and protection of an already-published staging build.
 
-A full Windows MSYS2 build is still required to verify actual Windows directory-junction creation/removal, package-cache reuse, installer extraction, system updates, package installation, and runtime integration.
+A full Windows MSYS2 build is still required to verify actual Windows directory-junction creation/removal, package-cache reuse, installer extraction, system updates, package installation, ITK patch application, and runtime integration.

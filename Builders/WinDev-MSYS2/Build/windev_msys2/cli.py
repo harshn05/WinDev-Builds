@@ -11,6 +11,7 @@ from .build_state import (
 from .config import load_config, resolve_package_cache_dir
 from .integration import install_profile_loader
 from .installer import download_installer, extract_sfx
+from .itk_patches import apply_itk_hdf5_patches
 from .logging_utils import make_logger
 from .manifest import write_manifest
 from .pacman_config import temporary_pacman_config
@@ -35,6 +36,14 @@ def _new_build_id(output_root: Path) -> str:
         candidate = f"{base}-{suffix:02d}"
         suffix += 1
     return candidate
+
+
+def _installed_package_version(inventory: str, package_name: str) -> str | None:
+    prefix = package_name + " "
+    for line in inventory.splitlines():
+        if line.startswith(prefix):
+            return line[len(prefix):].strip() or None
+    return None
 
 
 def run(args) -> int:
@@ -135,8 +144,16 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
             install_packages(msys_work, config["packages"], logger)
             inventory = query_packages(msys_work, logger)
 
-        # pacman.conf has now been restored byte-for-byte. The package cache
-        # lives outside the temporary installation and remains after cleanup.
+        # ITK exports HDF5 library names that do not match the MSYS2 UCRT64
+        # libraries. Patch the installed ITK CMake metadata after pacman has
+        # installed it and before validation or staging.
+        itk_version = _installed_package_version(
+            inventory, "mingw-w64-ucrt-x86_64-itk"
+        )
+        itk_patch_result = apply_itk_hdf5_patches(
+            msys_work, logger, itk_package_version=itk_version,
+        )
+
         added_loader = install_profile_loader(msys_work)
         logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
 
@@ -166,6 +183,7 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
                 "package_cache_dir": config["build"]["package_cache_dir"].replace("\\", "/"),
                 "parallel_downloads": config["build"]["parallel_downloads"],
                 "disable_download_timeout": config["build"]["disable_download_timeout"],
+                "itk_hdf5_patches": itk_patch_result,
             },
         )
         validate(staged_msys, config["required_paths"], config["packages"])
