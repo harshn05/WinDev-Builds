@@ -240,9 +240,9 @@ WinDev-Base/_Tools/vscode/frozen-extensions/
 
 The directory contains:
 
-- Downloaded VSIX packages.
+- Extracted extension directories.
 - A copied `extensions.txt`.
-- `extensions.lock.json`.
+- `extensions.lock.json`, including version and SHA-256 metadata.
 
 Normal builds do not resolve extension versions from the Marketplace. When a lock file is present, the builder verifies the frozen package hashes and installs the extensions into VS Code's portable extension directory.
 
