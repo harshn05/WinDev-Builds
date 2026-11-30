@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+# unittest discovery adds the tests directory to sys.path, not the builder
+# directory. Add the Build directory so the windev_msys2 package is importable.
+BUILD = Path(__file__).resolve().parents[1]
+if str(BUILD) not in sys.path:
+    sys.path.insert(0, str(BUILD))
 
 from windev_msys2.build_state import (
     BuildLock, BuildLockError, cleanup_build_artifacts, clean_incomplete_builds,
@@ -11,8 +18,6 @@ from windev_msys2.build_state import (
 )
 from windev_msys2.config import load_config
 from windev_msys2.integration import install_profile_loader
-
-BUILD = Path(__file__).resolve().parents[1]
 
 
 class BuilderTests(unittest.TestCase):
