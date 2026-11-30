@@ -116,7 +116,26 @@ pacman -R mingw-w64-ucrt-x86_64-qt6-doc
 
 16 directories, 27 files
 ```
+8.    [Patches](ITK_MSYS2_HDF5_Patches_README) should be applied as described in [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README) file. There are 3 "sed" commands for each patch, given below - 
 
+```bash
+sed -i \
+'s/IMPORTED_LINK_DEPENDENT_LIBRARIES_RELEASE "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared"/IMPORTED_LINK_DEPENDENT_LIBRARIES_RELEASE "hdf5_cpp;hdf5;hdf5_hl"/g' \
+/ucrt64/lib/cmake/ITK/ITKTargets-release.cmake
+```
+And
 
+```bash
+sed -i \
+'/INTERFACE_LINK_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared/s/hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared/hdf5_cpp;hdf5;hdf5_hl/' \
+/ucrt64/lib/cmake/ITK/ITKTargets.cmake
+```
 
+And
 
+```bash
+sed -i \
+'s/set(ITKHDF5_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared")/set(ITKHDF5_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl")/' \
+/ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake
+```
+The above patches are necessary for ITK-VTK dependent cmake projects to work. 
