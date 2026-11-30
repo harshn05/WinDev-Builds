@@ -138,6 +138,7 @@ sed -i \
 's/set(ITKHDF5_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared")/set(ITKHDF5_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl")/' \
 /ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake
 ```
-The above patches are necessary for ITK-VTK dependent cmake projects to work. The [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README) file is prepared for an older version (5.4.6-2) of ITK but it is still required for the latest version (5.4.8-1, as of today 30|Nov|2026).
+The above patches are necessary for ITK-VTK dependent cmake projects to work. The [ITK_MSYS2_HDF5_Patches_README](ITK_MSYS2_HDF5_Patches_README) file is prepared for an older version (5.4.6-2) of ITK but it is still required for the latest version (5.4.8-1, as of today 30|Nov|2026). For builds produced by the **WinDev-MSYS2 Builder**, the three patches are applied automatically after pacman installs ITK and before the runtime is validated and staged. The patcher does not pin to a particular ITK version; it checks the installed CMake metadata signatures and expected replacement counts. For manual MSYS2 installations, apply the three `sed` commands in the detailed patch README and retain the `.bak` files for rollback.
+
 
 9. There is some packaging issue of ITK in msys2. After installation,  libitkminc2.dll is present in /ucrt64/lib/, While it should be in /ucrt64/bin/.... so copy /ucrt64/lib/libitkminc2.dll to /ucrt64/bin/libitkminc2.dll  
