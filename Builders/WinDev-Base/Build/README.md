@@ -244,7 +244,7 @@ The directory contains:
 - A copied `extensions.txt`.
 - `extensions.lock.json`, including version and SHA-256 metadata.
 
-Normal builds do not resolve extension versions from the Marketplace. When a lock file is present, the builder verifies the frozen package hashes and installs the extensions into VS Code's portable extension directory.
+Normal builds do not contact the Marketplace. When a lock file is present, the builder validates the extracted extension directories against the recorded extension identifiers and versions. It also handles legacy VSIX-based layouts, verifies their hashes when migrating, and removes leftover VSIX installer files. The frozen extension payload remains under `frozen-extensions`. VS Code portable user data and its active extension directory are managed separately by the WinDev launch configuration.
 
 If no lock file is available, frozen extension installation is skipped.
 
