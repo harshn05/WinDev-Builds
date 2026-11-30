@@ -1,146 +1,326 @@
 # WinDev-Base Builder
 
-A Python-standard-library build/update engine for the existing `WinDev-Base`
-directory. `Build.cmd` is only the Windows entry point; package resolution,
-parallel downloads, extraction, installation, validation and manifest creation
-are handled by Python.
+The **WinDev-Base Builder** is a Python-standard-library build and maintenance system for the `WinDev-Base` module.
+
+It automates package resolution, downloading, caching, extraction, installation, validation, and build manifest generation.
+
+The builder is maintained separately from the runtime module. This keeps build scripts, the embedded Python runtime, tests, and temporary build infrastructure out of the distributed `WinDev-Base` payload.
+
+## Repository Layout
+
+```text
+WinDev-Builds/
+│
+├── Builders/
+│   └── WinDev-Base/
+│       ├── README.md
+│       └── Build/
+│           ├── Build.cmd
+│           ├── bootstrap.cmd
+│           ├── bootstrap.py
+│           ├── build.py
+│           ├── config/
+│           ├── runtime/
+│           ├── tests/
+│           └── windev_build/
+│
+└── WinDev-Base/
+```
 
 ## Runtime
 
-The builder uses the official Windows embeddable CPython distribution in
-`Build\runtime`. On first run, `Build.cmd` uses an existing `py -3` or
-`python.exe` only to run `bootstrap.py`. The bootstrap resolves the latest
-stable Windows AMD64 embeddable package from python.org, downloads it and
-installs it under `Build\runtime`.
+The builder uses the official Windows AMD64 embeddable CPython distribution stored in `Build/runtime`.
 
-After bootstrap, the builder uses only the embedded runtime. It does not use
-WinPython, MSYS2 Python, pip, or third-party Python packages.
+When `Build/runtime/python.exe` is missing, `Build.cmd` invokes `bootstrap.cmd` to prepare the embedded runtime.
+
+The bootstrap script:
+
+- Downloads the pinned CPython 3.14.9 Windows AMD64 embeddable distribution from python.org.
+- Uses `curl.exe` to download the archive.
+- Uses `tar.exe` to extract the runtime into `Build/runtime`.
+- Configures the Python module search path.
+- Verifies the embedded Python installation.
+
+Once the runtime is available, `Build.cmd` executes `build.py` using the embedded Python interpreter.
+
+The normal builder workflow does not require a system Python installation, `py.exe`, PowerShell, pip, WinPython, or MSYS2 Python.
+
+## Requirements
+
+- Windows x64.
+- Internet connectivity for package resolution and downloads.
+- Windows `curl.exe` and `tar.exe` for the initial runtime bootstrap.
+- WinGet for packages configured to use WinGet.
+- Windows Installer (`msiexec`) for MSI-based package extraction.
+- 7-Zip for supported archive extraction operations.
+
+Some requirements apply only to specific package installation rules. For example, packages using WinGet or MSI extraction need their corresponding system utilities.
 
 ## Commands
 
-From the repository root:
+Run these commands from the repository root.
+
+### Show the package plan
 
 ```bat
-Builders\WinDev-Base\Build\Build.cmd plan --repo-root "%CD%"
-Builders\WinDev-Base\Build\Build.cmd validate --repo-root "%CD%"
-Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%"
-Builders\WinDev-Base\Build\Build.cmd build --jobs 6 --repo-root "%CD%"
+Builders\WinDev-Base\Build\Build.cmd plan
 ```
 
-`--jobs` controls concurrent package downloads. The default is 4.
+Displays the configured packages, their enabled status, requirements, and sources without performing a package build.
 
-## Build safety
+### Validate the existing Base module
 
-- Existing `WinDev-Base` is copied into a timestamped staging directory.
+```bat
+Builders\WinDev-Base\Build\Build.cmd validate
+```
+
+Checks the existing `WinDev-Base` directory against the configured validation requirements.
+
+### Build WinDev-Base
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build
+```
+
+Creates a staged copy of the existing module and applies the configured package updates.
+
+### Build with increased download concurrency
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --jobs 6
+```
+
+The `--jobs` option controls the maximum number of concurrent package downloads. The default is four.
+
+### Explicitly specify the repository root
+
+The builder automatically resolves the repository root from its location. An explicit path can also be supplied:
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%"
+```
+
+### Custom output directory
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --output-root "D:\WinDev-Build"
+```
+
+### Treat optional package failures as build failures
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --include-optional
+```
+
+By default, optional package failures are recorded in the manifest without making the entire build fail. This option makes all package failures affect the build exit status.
+
+### Freeze Visual Studio Code extensions
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd freeze-vscode
+```
+
+This is an explicit maintenance operation that resolves compatible extension versions, downloads their VSIX packages, and generates frozen extension metadata.
+
+## Build Process
+
+A normal build follows these stages:
+
+1. **Source staging:** Copies the existing `WinDev-Base` directory into a timestamped staging directory.
+2. **Package resolution:** Resolves the configured upstream packages and their downloadable assets.
+3. **Concurrent downloads:** Downloads enabled packages using the configured worker limit.
+4. **Installation:** Extracts and installs the downloaded packages into the staged module.
+5. **VS Code extensions:** Installs frozen extensions when a valid extension lock file is available.
+6. **Validation:** Validates the staged module and audits the tool inventory.
+7. **Manifest generation:** Writes the build manifest containing package versions, URLs, checksums, and installation results.
+
+The original `WinDev-Base` directory is never modified.
+
+## Build Safety
+
+- The existing module is copied into a separate timestamped staging directory.
 - Package downloads are performed concurrently.
-- Installation happens only after download completion.
+- Downloads are cached to avoid unnecessary repeated transfers.
+- Downloaded files are verified using SHA-256 metadata where supported.
+- Archive extraction uses package-specific installation rules.
 - ZIP extraction rejects path traversal entries.
-- Custom files listed in package configuration are preserved.
-- The source `WinDev-Base` directory is never modified.
-- `Build-Manifest.json` records resolved versions, URLs, SHA256 and outcomes.
-- Failed optional packages are recorded without silently claiming success.
+- Existing custom configurations and files are preserved according to package configuration.
+- Failed optional packages are recorded in the manifest.
 - Required package failures return a non-zero exit code.
+- The original module remains untouched throughout the build.
 
-## Current automated packages
+## Package Configuration
 
-- Oh My Posh: latest official `posh-windows-amd64.exe` URL.
-- Meslo Nerd Fonts: latest Nerd Fonts release, four exact files from README.
-- Windows Terminal: latest x64 ZIP, supplied settings directory preserved, `.portable` marker ensured.
-- Alacritty: latest portable executable, supplied config/launch files preserved.
-- Zellij: latest Windows MSVC x64 ZIP, `zellij.exe` and `zellij-terminal.exe`.
-- Clink: latest portable ZIP, local `oh-my-posh.lua` preserved.
-- ConEmu: latest `ConEmuPack.*.7z`, requires existing `_Tools\7z.exe`;
-  optional because the upstream repository's release assets can change.
-- BusyBox64u: README-described direct binary URL, optional; runs `busybox64u.exe --install .` inside the staged BusyBox folder.
+Package definitions are maintained in:
 
-## Preserved, not rebuilt
+```text
+Build/config/packages.toml
+```
 
-- `_GNU_Utils\\_MSYS2`: selected utilities are downloaded directly from the
-  official MSYS2 `msys` and `ucrt64` binary repositories (`/msys/x86_64/`
-  and `/mingw/ucrt64/`, respectively). The builder resolves latest package
-  archives (including UCRT64's `-any.pkg.tar.zst` naming), caches and verifies downloads, decompresses
-  `.pkg.tar.zst` archives with 7-Zip, and extracts only explicitly listed
-  executable/DLL files. It does not install MSYS2 or run pacman.
-- `_Toolchains`: helper programs, loader scripts, protocol integration, icons
-  and custom executables are preserved.
-- `_Tools`: all program folders, wrapper scripts and standalone binaries are
-  preserved. The README documents many unrelated vendor distribution formats;
-  they need dedicated, verified package rules before automatic replacement.
-- Oh My Posh themes, Windows Terminal settings, Alacritty TOML/KDL files,
-  Zellij layouts, Clink Lua integration, ConEmu.xml, custom launchers and icons
-  are preserved.
+This file is the authoritative source for:
 
-## Test
+- Package enablement and requirements.
+- Upstream repositories and direct download URLs.
+- Asset matching rules.
+- Installation methods.
+- Destination directories.
+- Selected archive contents.
+- Files and configurations that must be preserved.
 
-On any Python 3.11+ development interpreter:
+The builder supports multiple package sources and installation formats, including GitHub releases, direct downloads, WinGet packages, MSI packages, ZIP archives, and MSYS2 binary packages.
+
+Not every utility listed in the `WinDev-Base` inventory is automatically updated. Existing files without a configured package update rule are carried forward from the source module.
+
+## Managed Tool Categories
+
+The configured package rules cover several groups of tools.
+
+### Shell and Terminal Utilities
+
+- Oh My Posh and Meslo Nerd Fonts.
+- Windows Terminal.
+- Alacritty and Zellij.
+- Clink.
+- ConEmu.
+- BusyBox64u.
+
+### Development Utilities
+
+The builder includes package rules for selected tools under `_Tools`, such as:
+
+- CMake, Conan, Doxygen, and Graphviz.
+- Cppcheck and SWIG.
+- Neovim, Helix, and Visual Studio Code.
+- Git, Ninja, JOM, and other build utilities.
+- ripgrep, fd, fzf, lazygit, Nushell, and Yazi.
+- Pandoc, Typst, Zstandard, and other standalone utilities.
+- cpldd and other configured executables.
+
+Availability and update behaviour depend on the package definitions in `config/packages.toml`.
+
+## MSYS2 Utility Collection
+
+The builder collects selected files from nine official MSYS2 binary packages into:
+
+```text
+WinDev-Base/_GNU_Utils/_MSYS2
+```
+
+The collection includes selected executables and DLLs from the MSYS and UCRT64 repositories.
+
+The builder:
+
+- Resolves package archives from the official MSYS2 binary repositories.
+- Supports the repository-specific package archive naming conventions.
+- Downloads and caches package archives.
+- Uses 7-Zip to decompress and extract selected package contents.
+- Copies only explicitly configured files into the destination.
+
+It does not install a complete MSYS2 environment and does not run `pacman`.
+
+## Frozen Visual Studio Code Extensions
+
+The extension source of truth is:
+
+https://github.com/harshn05/my_vscode_extensions_list/blob/main/extensions.txt
+
+Run the explicit maintenance command:
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd freeze-vscode
+```
+
+The command resolves compatible Windows x64 or universal Marketplace versions, downloads the VSIX packages, and generates SHA-256 metadata.
+
+The frozen files are stored under:
+
+```text
+WinDev-Base/_Tools/vscode/frozen-extensions/
+```
+
+The directory contains:
+
+- Downloaded VSIX packages.
+- A copied `extensions.txt`.
+- `extensions.lock.json`.
+
+Normal builds do not resolve extension versions from the Marketplace. When a lock file is present, the builder verifies the frozen package hashes and installs the extensions into VS Code's portable extension directory.
+
+If no lock file is available, frozen extension installation is skipped.
+
+Freezing extensions is an explicit maintenance operation because it updates versions and downloads potentially large files.
+
+## Build Output
+
+By default, generated files are stored in `Build-Output` at the repository root.
+
+```text
+Build-Output/
+│
+├── Downloads/       # Persistent package download cache
+├── Logs/            # Build logs
+├── Staging/         # Timestamped staged modules
+└── Work/            # Temporary extraction and installation files
+```
+
+A successful build produces a staged module at:
+
+```text
+Build-Output/
+└── Staging/
+    └── WinDev-Base-<timestamp>/
+        ├── Build-Manifest.json
+        └── WinDev-Base/
+```
+
+The manifest records package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
+
+Review the build log and manifest before packaging or distributing the staged module.
+
+## Testing
+
+Unit tests can be executed using a separate Python 3.11+ development interpreter:
 
 ```bat
 python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
 ```
 
-The embedded runtime is currently selected dynamically from python.org's
-Windows downloads page. The build scripts have been syntax-checked and the
-core tests can run cross-platform, but the first complete package build still
-needs to be exercised on Windows.
+The normal builder execution uses the embedded CPython runtime. A separate development interpreter is needed only when running the test suite through this command.
 
+The tests cover package configuration, downloading and caching, archive extraction, installation rules, validation, and related build operations.
 
-## Optional `_Tools` package updates
+A successful unit-test run does not replace testing a complete package build on Windows.
 
-The builder can also update these optional program folders when enabled in
-`config/packages.toml`:
+## Module Separation
 
-- Cppcheck: official x64 MSI release, extracted with 7-Zip into `_Tools/Cppcheck`.
-- Graphviz: official GitLab generic-package 16.1.1 Windows x64 ZIP. The complete vendor tree is retained, including `bin` and runtime DLLs.
-- Tinta: portable `tinta.exe` from the official `oipoistar/tinta` GitHub release; replaces the obsolete `MarkdownEditor.exe` inventory entry.
-- Tokei: WinGet's `XAMPPRocky.Tokei` x64 portable package is downloaded (not installed) using `winget download`; the current community manifest declares version 12.1.2.
-- Zstandard: official `meta/zstd` Windows x64 release ZIP (`zstd-v*-win64.zip`), extracted to the standalone `_Tools/zstd.exe`.
-- SWIG: official `swigwin-4.5.1.zip` package from SourceForge.
-- Neovim: latest stable `nvim-win64.zip` release.
-- Visual Studio Code: official Microsoft Windows x64 ZIP archive, with local
-  portable data preserved in `_Tools/vscode/data`.
+WinDev is organized into independently maintained runtime modules.
 
-`cpldd.exe` is downloaded from the latest `harshn05/cpldd` GitHub release.
-The builder selects `cpldd.zip` and extracts only `cpldd.exe` into `_Tools`;
-`cpldd.py` and all other archive contents are intentionally omitted.
+Each module can have its own builder, kept separate from the runtime payload.
 
+| Builder | Runtime module | Purpose |
+|---|---|---|
+| `Builders/WinDev-Base/` | `WinDev-Base/` | Shared development tools and configurations |
+| `Builders/WinDev-MSYS2/` | `WinDev-MSYS2/` | MSYS2 environment |
+| `Builders/WinDev-Python/` | `WinDev-Python/` | Python environment |
+| `Builders/WinDev-ToolChains/` | `WinDev-ToolChains/` | Compiler toolchains |
+| `Builders/WinDev-DotNet/` | `WinDev-DotNet/` | .NET environment |
 
-## Frozen VS Code extensions
+This separation allows each module to evolve independently without disturbing the others.
 
-The extension source of truth is
-`https://github.com/harshn05/my_vscode_extensions_list/blob/main/extensions.txt`.
+## Design Principles
 
-Run this explicit maintenance command to resolve the latest compatible Windows
-x64/universal Marketplace versions, download VSIX packages, and write SHA-256
-metadata:
+- Keep build-time infrastructure separate from runtime distributions.
+- Keep modules independent and reproducible.
+- Reuse verified downloads instead of downloading everything repeatedly.
+- Preserve user-maintained configurations and custom files.
+- Avoid modifying the source module during builds.
+- Validate staged output before distribution.
+- Prefer official upstream releases and package repositories.
 
-```bat
-Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
-```
+---
 
-The command writes VSIX files, a copied `extensions.txt`, and
-`extensions.lock.json` to:
+**WinDev-Base Builder**
 
-`WinDev-Base\\_Tools\\vscode\\frozen-extensions`
+Part of the modular WinDev development environment.
 
-Normal builds never contact the Marketplace for extensions. If a lock file is
-present, the builder verifies each VSIX hash and installs the frozen packages
-into VS Code's portable `data\\extensions` directory. If no lock file exists,
-extension installation is skipped. Freeze is an explicit operation because it
-updates versions and downloads potentially large files.
-
-- Nano: WinGet's `GNU.Nano` manifest provides an architecture-neutral portable executable. The builder downloads it (without installing it) and copies it to `_Tools/nano.exe`.
-
-- `fs.exe`: the GitHub release asset is already a standalone executable and is copied directly, never passed to archive extraction.
-
-- cpldd: latest `cpldd.zip` release asset from `harshn05/cpldd`; extracts only `cpldd.exe` directly into `_Tools`.
-
-
-## MSYS2 utility collection
-
-The builder collects selected files into `_GNU_Utils\\_MSYS2` from nine
-official MSYS2 packages: `axel`, `msys2-runtime`, `libopenssl`, `tree`,
-`mingw-w64-ucrt-x86_64-upx`, `mingw-w64-ucrt-x86_64-ntldd`,
-`mingw-w64-ucrt-x86_64-libstdc++`,
-`mingw-w64-ucrt-x86_64-libwinpthread`, and
-`mingw-w64-ucrt-x86_64-libgcc`. Only configured paths are copied; package
-contents are not installed as a complete MSYS2 environment.
+[WinDev-Builds Repository](https://github.com/harshn05/WinDev-Builds)
