@@ -72,7 +72,7 @@ The bootstrap script:
 
 - Downloads the pinned CPython 3.14.9 Windows AMD64 embeddable distribution from python.org.
 - Uses curl.exe to download the archive.
-- Uses tar.exe to extract the runtime into Build\runtime.
+- Uses tar.exe to extract the runtime into Builders\WinDev-Base\Build\runtime.
 - Configures the Python module search path.
 - Verifies the embedded Python installation.
 
