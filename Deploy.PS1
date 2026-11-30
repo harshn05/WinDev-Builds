@@ -44,13 +44,16 @@ New-Item -ItemType Directory -Force $Deploy | Out-Null
 
 $Base = Get-LatestBuild "WinDev-Base" "WinDev-Base"
 $MSYS2 = Get-LatestBuild "WinDev-MSYS2" "WinDev-MSYS2"
+$Python = Get-LatestBuild "WinDev-Python" "WinDev-Python"
 
 Write-Host "`nSelected builds:"
-Write-Host "Base : $Base"
-Write-Host "MSYS2: $MSYS2"
+Write-Host "Base  : $Base"
+Write-Host "MSYS2 : $MSYS2"
+Write-Host "Python: $Python"
 
 Set-Junction (Join-Path $Deploy "WinDev-Base") $Base
 Set-Junction (Join-Path $Deploy "WinDev-MSYS2") $MSYS2
+Set-Junction (Join-Path $Deploy "WinDev-Python") $Python
 
 $Launcher = Join-Path $RepoRoot "WinDev.exe"
 
