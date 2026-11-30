@@ -1,1 +1,4 @@
 Build-Output/
+
+__pycache__/
+*.py[cod]
