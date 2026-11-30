@@ -1,57 +1,34 @@
-# WinDev-MSYS2 Builder
+# WinDev-MSYS2 Builder: Cleanup Safety Update
 
-The independent MSYS2 builder currently performs a deliberately small smoke-test installation containing `axel` and `mingw-w64-ucrt-x86_64-ntldd`. It does not install the full scientific package inventory yet.
+This update hardens the existing build lifecycle implementation.
 
-## Run
+## Changes
 
-From the repository root:
+- Build and `clean` now share a cross-platform non-blocking OS file lock at `Build-Output\Locks\WinDev-MSYS2.lock`.
+- A second build, or `clean` during a build, fails immediately instead of touching active files.
+- Cleanup removes individual abandoned work directories rather than recursively deleting the entire `Work\MSYS2` tree.
+- Work directories retained by `--keep-work` remain available after `clean`.
+- Completed staging builds are never removed by cleanup.
+- If publishing succeeds but writing the external `completed` status record fails, the validated published staging directory is preserved.
+- The lock file itself is intentionally persistent. The OS lock is released when the process exits, including after an abnormal process termination.
 
-```bat
-Builders\WinDev-MSYS2\Build\Build.cmd plan
-Builders\WinDev-MSYS2\Build\Build.cmd build
-```
+## Apply
 
-The builder prefers the embedded Python runtime from `Builders\WinDev-Base\Build\runtime`. If absent, it falls back to `py -3` or `python` (Python 3.11+ required).
-
-## Build lifecycle
-
-Each build gets a timestamp-based ID. Persistent state records are stored in `Build-Output\Build-Status\WinDev-MSYS2-<build-id>.json`. Status values are `building`, `completed`, `failed`, `cancelled`, or `abandoned`.
-
-Staging uses a hidden temporary folder:
+Extract the ZIP into the repository root and overwrite the matching files. It contains only the changed files:
 
 ```text
-Build-Output\Staging\
-├── .WinDev-MSYS2-<build-id>.building\  (temporary candidate)
-└── WinDev-MSYS2-<build-id>\            (completed build only)
-    ├── Build-Status.json
-    └── WinDev-MSYS2\
-        └── Build-Manifest.json
+Builders/WinDev-MSYS2/README.md
+Builders/WinDev-MSYS2/Build/windev_msys2/build_state.py
+Builders/WinDev-MSYS2/Build/windev_msys2/cli.py
+Builders/WinDev-MSYS2/Build/tests/test_builder.py
 ```
 
-The candidate is copied and validated before a same-volume rename publishes the timestamped completed folder. A failed or Ctrl+C-cancelled build removes its temporary staging candidate automatically. The persistent status record is retained with the failure/cancellation reason.
+## Test
 
-The extracted work directory is removed after success, failure, or cancellation by default. Use `--keep-work` to retain it for debugging, including after a failed build:
-
-```bat
-Builders\WinDev-MSYS2\Build\Build.cmd build --keep-work
-```
-
-`--keep-work` does not preserve an incomplete staging candidate.
-
-## Cleanup
-
-```bat
-Builders\WinDev-MSYS2\Build\Build.cmd clean
-```
-
-This removes the MSYS2 work directory and abandoned temporary `.building` staging folders, marking any `building` status records as `abandoned`. It preserves completed staging builds, downloads, logs, and status history. **Do not run `clean` while an MSYS2 build is active.**
-
-## Tests
-
-From the repository root, with Python 3.11+:
+From the repository root:
 
 ```bat
 python -m unittest discover -s Builders\WinDev-MSYS2\Build\tests -v
 ```
 
-Tests cover lifecycle state updates, cleanup, preservation of completed staging builds, `--keep-work`, and existing config/profile-loader behaviour. A real Windows MSYS2 build is still required to verify installer, update, package installation, and runtime integration.
+The tests exercise lock exclusion, cleanup preservation, abandoned-work removal, and published-stage safety. A real Windows build should still be run after applying the patch.

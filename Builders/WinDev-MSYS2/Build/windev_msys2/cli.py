@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .build_state import (
-    cleanup_build_artifacts, clean_incomplete_builds,
+    BuildLock, cleanup_build_artifacts, clean_incomplete_builds,
     write_build_status, write_staging_status,
 )
 from .config import load_config
@@ -61,16 +61,23 @@ def run(args) -> int:
         return 0
 
     if args.action == "clean":
-        print("[WinDev] Cleaning incomplete MSYS2 build artifacts.")
-        print("[WinDev] Do not run clean while an MSYS2 build is active.")
-        removed = clean_incomplete_builds(output_root)
-        for path in removed:
-            print(f"[WinDev] Removed: {path}")
-        if not removed:
-            print("[WinDev] No incomplete MSYS2 build artifacts found.")
-        print("[WinDev] Completed staging builds, downloads, logs, and status history were preserved.")
+        with BuildLock(output_root):
+            print("[WinDev] Cleaning abandoned MSYS2 build artifacts.")
+            removed = clean_incomplete_builds(output_root)
+            for path in removed:
+                print(f"[WinDev] Removed: {path}")
+            if not removed:
+                print("[WinDev] No abandoned MSYS2 build artifacts found.")
+            print("[WinDev] Completed staging builds, downloads, logs, status history, and --keep-work directories were preserved.")
         return 0
 
+    # The lock is held for the complete build lifecycle. A concurrent clean
+    # or second build fails immediately rather than touching active work.
+    with BuildLock(output_root):
+        return _run_build(args, repo_root, config, output_root)
+
+
+def _run_build(args, repo_root: Path, config: dict, output_root: Path) -> int:
     build_id = _new_build_id(output_root)
     started_at = datetime.now(timezone.utc).isoformat()
     log_path = output_root / "Logs" / f"WinDev-MSYS2-{build_id}.log"
@@ -80,14 +87,14 @@ def run(args) -> int:
     staging_parent = output_root / "Staging"
     final_stage = staging_parent / f"WinDev-MSYS2-{build_id}"
     temporary_stage = staging_parent / f".WinDev-MSYS2-{build_id}.building"
-
-    write_build_status(
-        output_root, build_id, "building", started_at_utc=started_at,
-        staging_path=str(final_stage), work_path=str(work_parent),
-        log_path=str(log_path), keep_work=args.keep_work,
-    )
+    published = False
 
     try:
+        write_build_status(
+            output_root, build_id, "building", started_at_utc=started_at,
+            staging_path=str(final_stage), work_path=str(work_parent),
+            log_path=str(log_path), keep_work=args.keep_work,
+        )
         downloads.mkdir(parents=True, exist_ok=True)
         work_parent.mkdir(parents=True, exist_ok=False)
         staging_parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +115,6 @@ def run(args) -> int:
         install_packages(msys_work, config["packages"], logger)
         inventory = query_packages(msys_work, logger)
 
-        # Remove downloaded archives but preserve pacman's local package database.
         if config["build"]["remove_pacman_cache"]:
             cache = msys_work / "var" / "cache" / "pacman" / "pkg"
             if cache.is_dir():
@@ -128,7 +134,6 @@ def run(args) -> int:
             if package not in installed_names:
                 raise RuntimeError(f"Requested package is not installed according to pacman -Q: {package}")
 
-        # Build in a hidden temporary directory. Publish only after validation.
         temporary_stage.mkdir(parents=True, exist_ok=False)
         staged_msys = temporary_stage / "WinDev-MSYS2"
         shutil.copytree(msys_work, staged_msys)
@@ -146,8 +151,9 @@ def run(args) -> int:
         validate(staged_msys, config["required_paths"], config["packages"])
         write_staging_status(temporary_stage, build_id)
 
-        # Same-volume rename atomically publishes the completed build folder.
         temporary_stage.replace(final_stage)
+        published = True
+        # If this status write fails, retain the already-published, validated build.
         write_build_status(
             output_root, build_id, "completed", started_at_utc=started_at,
             staging_path=str(final_stage), work_path=str(work_parent),
@@ -160,7 +166,8 @@ def run(args) -> int:
 
     except KeyboardInterrupt:
         logger.warning("Build cancelled by user.")
-        cleanup_build_artifacts(temporary_stage, final_stage, work_parent, keep_work=args.keep_work)
+        cleanup_build_artifacts(temporary_stage, final_stage, work_parent,
+                                keep_work=args.keep_work, published=published)
         write_build_status(
             output_root, build_id, "cancelled", started_at_utc=started_at,
             staging_path=str(final_stage), work_path=str(work_parent),
@@ -170,7 +177,8 @@ def run(args) -> int:
         raise
     except Exception as exc:
         logger.exception("Build failed: %s", exc)
-        cleanup_build_artifacts(temporary_stage, final_stage, work_parent, keep_work=args.keep_work)
+        cleanup_build_artifacts(temporary_stage, final_stage, work_parent,
+                                keep_work=args.keep_work, published=published)
         write_build_status(
             output_root, build_id, "failed", started_at_utc=started_at,
             staging_path=str(final_stage), work_path=str(work_parent),

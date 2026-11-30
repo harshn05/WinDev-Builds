@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from windev_msys2.build_state import (
-    cleanup_build_artifacts, clean_incomplete_builds,
+    BuildLock, BuildLockError, cleanup_build_artifacts, clean_incomplete_builds,
     write_build_status, write_staging_status,
 )
 from windev_msys2.config import load_config
@@ -41,7 +41,14 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(json.loads(status.read_text())['status'], "completed")
             self.assertFalse(status.with_name(status.name + ".tmp").exists())
 
-    def test_failed_build_cleanup_removes_staging_and_work(self):
+    def test_lock_rejects_concurrent_operation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with BuildLock(root):
+                with self.assertRaises(BuildLockError):
+                    BuildLock(root).acquire()
+
+    def test_failed_build_cleanup_removes_only_unpublished_staging_and_work(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             temp_stage, final_stage, work = (root / n for n in ("temp", "final", "work"))
@@ -51,6 +58,14 @@ class BuilderTests(unittest.TestCase):
             self.assertFalse(temp_stage.exists())
             self.assertFalse(final_stage.exists())
             self.assertFalse(work.exists())
+
+    def test_published_build_survives_later_status_failure_cleanup(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            temp_stage, final_stage, work = (root / n for n in ("temp", "final", "work"))
+            final_stage.mkdir()
+            cleanup_build_artifacts(temp_stage, final_stage, work, keep_work=False, published=True)
+            self.assertTrue(final_stage.exists())
 
     def test_keep_work_preserves_work_but_removes_partial_staging(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -70,15 +85,29 @@ class BuilderTests(unittest.TestCase):
             incomplete = staging / ".WinDev-MSYS2-interrupted.building"
             complete.mkdir(parents=True)
             incomplete.mkdir()
-            work = root / "Work" / "MSYS2" / "partial"
+            work = root / "Work" / "MSYS2" / "interrupted"
             work.mkdir(parents=True)
             status = write_build_status(root, "interrupted", "building", started_at_utc="now")
-            removed = clean_incomplete_builds(root)
+            with BuildLock(root):
+                removed = clean_incomplete_builds(root)
             self.assertTrue(complete.exists())
             self.assertFalse(incomplete.exists())
             self.assertFalse(work.exists())
             self.assertEqual(json.loads(status.read_text())['status'], "abandoned")
             self.assertGreaterEqual(len(removed), 2)
+
+    def test_clean_preserves_keep_work_and_unrelated_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            kept = root / "Work" / "MSYS2" / "debug-build"
+            orphan = root / "Work" / "MSYS2" / "orphan"
+            kept.mkdir(parents=True)
+            orphan.mkdir()
+            write_build_status(root, "debug-build", "failed", started_at_utc="now", keep_work=True)
+            with BuildLock(root):
+                clean_incomplete_builds(root)
+            self.assertTrue(kept.exists())
+            self.assertFalse(orphan.exists())
 
     def test_staging_completion_marker(self):
         with tempfile.TemporaryDirectory() as temporary:
