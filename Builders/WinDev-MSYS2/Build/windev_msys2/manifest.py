@@ -1,0 +1,32 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+def write_manifest(
+    output_root: Path,
+    build_id: str,
+    installer_info: dict,
+    packages: list[str],
+    installed_inventory: str,
+) -> Path:
+    manifest = {
+        "product": "WinDev-MSYS2",
+        "build_id": build_id,
+        "build_time_utc": datetime.now(timezone.utc).isoformat(),
+        "update_policy": "pinned-installer-plus-current-pacman-repositories",
+        "installer": installer_info,
+        "requested_packages": packages,
+        "installed_packages": [
+            line for line in installed_inventory.splitlines() if line.strip()
+        ],
+        "builder": "Python standard library",
+    }
+    path = output_root / "Build-Manifest.json"
+    path.write_text(
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return path

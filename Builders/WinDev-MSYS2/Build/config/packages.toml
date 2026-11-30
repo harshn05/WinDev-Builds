@@ -1,0 +1,27 @@
+[installer]
+# Pinned official MSYS2 Base SFX release. Approx. 41 MiB.
+version = "20261120"
+url = "https://repo.msys2.org/distrib/x86_64/msys2-base-x86_64-20261120.sfx.exe"
+filename = "msys2-base-x86_64-20261120.sfx.exe"
+
+[build]
+# MSYS2 recommends a full update, which may download additional packages.
+update_system = true
+remove_pacman_cache = true
+initialize_shell = true
+
+[packages]
+# Deliberately tiny smoke-test inventory. Expand only after this builder works.
+names = [
+  "axel",
+  "mingw-w64-ucrt-x86_64-ntldd",
+]
+
+[validation]
+required_paths = [
+  "usr/bin/bash.exe",
+  "usr/bin/pacman.exe",
+  "usr/bin/msys-2.0.dll",
+  "ucrt64/bin/ntldd.exe",
+  "usr/bin/axel.exe",
+]
