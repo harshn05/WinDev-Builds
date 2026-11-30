@@ -130,7 +130,7 @@ A normal build follows these stages:
 2. **Package resolution:** Resolves the configured upstream packages and their downloadable assets.
 3. **Concurrent downloads:** Downloads enabled packages using the configured worker limit.
 4. **Installation:** Extracts and installs the downloaded packages into the staged module.
-5. **VS Code extensions:** Installs frozen extensions when a valid extension lock file is available.
+5. **VS Code extensions:** Validates the frozen extension set, handles legacy VSIX-based layouts, and removes leftover installer files when a lock file is available.
 6. **Validation:** Validates the staged module and audits the tool inventory.
 7. **Manifest generation:** Writes the build manifest containing package versions, URLs, checksums, and installation results.
 
