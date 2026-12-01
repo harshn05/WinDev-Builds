@@ -1,5 +1,6 @@
 1. This folder contains
 
+```text
 .
 ├── accept_license_for_msvc.txt
 ├── clang/
@@ -22,6 +23,10 @@
 │   ├── Windows Kits/
 │   └── setup_x64.bat
 └── portable-msvc.py
+
+17 directories, 5 files
+```
+
 
 17 directories, 5 files
 
