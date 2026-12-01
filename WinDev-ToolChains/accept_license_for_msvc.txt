@@ -1,0 +1,3 @@
+C:\Users\harshn\Desktop\WinDev\WinDev-ToolChains ❯ python portable-msvc.py
+Downloading MSVC v14.52 and Windows SDK v28000
+Do you accept Visual Studio license at https://go.microsoft.com/fwlink/?LinkId=2327714 [Y/N] ? y
