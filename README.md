@@ -2,29 +2,132 @@
 
 **Portable · Scientific · Development**
 
-WinDev is a modular Windows development environment for scientific computing, C/C++ development, and general-purpose software engineering.
+A Linux-inspired, modular Windows development environment for scientific computing, C/C++ development, Python, .NET, and general-purpose software engineering.
 
-It brings together compilers, development libraries, Python, command-line utilities, editors, and terminal workflows. The project is designed around independently maintained modules so that each environment can be built, validated, updated, and distributed without rebuilding one monolithic installation.
+WinDev brings together development tools, compilers, scientific libraries, programming environments, terminals, and command-line utilities into one portable and integrated environment.
+
+It is designed around independently maintained runtime modules. Each module can be built, validated, updated, and distributed separately, without maintaining one large monolithic installation.
 
 > **Project status: Pre-alpha / Active Development**
 >
-> WinDev is evolving rapidly. Module contents, builder behaviour, deployment details, and launcher features may change between releases. The main branch may be ahead of the latest published release.
+> WinDev is actively evolving. Module contents, builder behaviour, deployment details, and launcher features may change between releases. The main branch may be ahead of the latest published release.
+>
+> Currently targeting **Windows x64**.
 
-Currently targeting **Windows x64**.
+---
 
-## What WinDev provides
+## The Story Behind WinDev
 
-- **Modular environments:** shared Base utilities, MSYS2, WinPython, .NET SDK, and compiler toolchains.
-- **Scientific computing:** a development stack built around tools and libraries such as CMake, Qt, VTK, ITK, Armadillo, OpenCV, and related packages.
+WinDev did not begin as a project to build a portable Windows development environment. Its origins go back to my personal development workflow and the practical requirements of my PhD research.
+
+### 1. A Linux Guy on Windows: The Beginning
+
+I have always been a Linux person.
+
+I enjoy the Linux way of working: terminals, command-line utilities, shell-based workflows, keyboard-driven tools, and the flexibility of a development environment where most things are accessible directly from the command line.
+
+However, Windows was also an important part of my research and development workflow.
+
+I wanted to use Windows without giving up the development experience I was accustomed to on Linux.
+
+That meant finding suitable terminals, collecting useful command-line tools, configuring shells, organizing portable applications, and writing scripts to make everything work together.
+
+This is how **WinDev-Base** began.
+
+Initially, it was only a small collection of terminals and useful utilities. Over more than a decade of manual setup, experimentation, and continuous use, the collection gradually expanded. The directory layout changed considerably, and more tools were incorporated as new requirements emerged.
+
+WinDev-Base is the result of that long process.
+
+### 2. Research and the Emergence of Specialized Environments
+
+During my PhD, I developed **EvoSim**, a computational materials science software project focused on the mathematical modelling of microstructure and microtexture evolution.
+
+Developing EvoSim involved extensive use of C++, Python, scientific libraries, numerical methods, visualization tools, and different development technologies.
+
+Working on the project gave me practical experience with different programming languages, compilers, libraries, and development ecosystems. I learned their strengths through actual research and implementation work.
+
+Two specialized environments emerged from these requirements.
+
+**WinDev-MSYS2**
+
+The computational requirements of EvoSim created a need for a substantial C++ development environment on Windows.
+
+I wanted GCC, Fortran, OpenMP, scientific libraries, visualization frameworks, Qt, and the broader GNU development ecosystem.
+
+MSYS2 UCRT64 provided a suitable foundation. What started as a manually configured MSYS2 installation gradually grew into a scientific computing and C/C++ development environment.
+
+**WinDev-Python**
+
+Python was another important part of my EvoSim and research workflow.
+
+I needed a dedicated environment for scientific visualization, experimentation, scripting, application development, and documentation.
+
+WinPython provided a portable foundation for this purpose. I deliberately kept it separate from MSYS2 Python to avoid mixing interpreters and package environments.
+
+### 3. Expanding the Native Development Ecosystem
+
+As development requirements expanded, I wanted access to multiple native compiler toolchains.
+
+GCC and the MinGW-w64 ecosystem were useful, but I also wanted independent access to LLVM/Clang and Microsoft Visual C++.
+
+This led to **WinDev-ToolChains**, bringing together LLVM/Clang, MinGW-w64, portable MSVC, and the Windows SDK.
+
+The intention was to make different native development environments available through a common set of WinDev environment loaders.
+
+### 4. The Latest Addition: WinDev-DotNet
+
+**WinDev-DotNet is my most recent addition to the WinDev environment.**
+
+It emerged from my work on [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio), an application built around an Avalonia/.NET interface and a native C++ core.
+
+The requirement was to have a portable .NET SDK and a NuGet dependency environment that could live alongside the rest of WinDev.
+
+The initial setup was manual: extract the official .NET SDK binary distribution and let normal project compilation populate a portable NuGet package cache.
+
+The important part was keeping the SDK and the project's dependencies together, making it possible to build MicrostructureStudio without repeatedly downloading packages.
+
+This later evolved into a dedicated builder capable of discovering the appropriate SDK release, restoring project dependencies, maintaining package caches, and producing a staged portable module.
+
+A particularly useful milestone was successfully building and running MicrostructureStudio with the internet deliberately disconnected.
+
+### 5. From Individual Environments to WinDev
+
+For years, these environments evolved independently in response to practical requirements.
+
+Eventually, it made sense to bring them together into a coherent modular architecture.
+
+The objective became larger than simply collecting software:
+
+- Maintain independent development environments.
+- Preserve custom terminal and shell configurations.
+- Automate installation and maintenance.
+- Keep build-time infrastructure separate from runtime payloads.
+- Make builds reproducible and verifiable.
+- Distribute the complete environment without requiring system-wide installations.
+
+The WinDev Builder system and native launcher were developed as part of this effort.
+
+The result is the current modular WinDev architecture.
+
+For the detailed history of each module, see its individual **Evolution.md**.
+
+---
+
+## What WinDev Provides
+
+- **Modular development environments:** Base utilities, MSYS2, WinPython, compiler toolchains, and .NET SDK.
+- **Scientific computing:** Libraries and tools including CMake, Qt, VTK, ITK, Armadillo, OpenCV, Eigen, and related packages.
 - **Multiple native toolchains:** MSYS2 UCRT64, MinGW-w64, MSVC, and LLVM/Clang.
-- **Python integration:** a dedicated WinPython environment, kept separate from MSYS2 Python.
-- **.NET integration:** a portable .NET SDK with a project-oriented NuGet package cache.
+- **Python integration:** Dedicated WinPython environment, kept separate from MSYS2 Python.
+- **.NET integration:** Portable .NET SDK with a project-oriented NuGet package cache.
 - **Multiple terminals:** Windows Terminal, ConEmu, and Alacritty with Zellij.
 - **Developer utilities:** Git, CMake, Ninja, editors, code-analysis tools, documentation tools, and command-line utilities.
-- **Native launcher:** a lightweight C++ Win32 executable with the terminal launch scripts and icon embedded as resources.
-- **Independent builders:** each runtime module has its own build, staging, validation, and maintenance workflow.
+- **Native launcher:** Lightweight C++ Win32 executable with terminal launcher scripts and icon embedded as resources.
+- **Independent builders:** Separate build, staging, validation, and maintenance workflows for each runtime module.
 
-The exact tools and package versions depend on the selected module build. Each completed builder output includes a manifest describing the resulting payload.
+The exact tools and package versions depend on the selected module build. Every completed builder output includes a manifest describing the resulting payload.
+
+---
 
 ## Architecture
 
@@ -32,44 +135,88 @@ WinDev separates its runtime modules from the infrastructure used to build them.
 
 ### Runtime modules
 
-| Module | Purpose | Current status |
+| Module | Purpose | Origin / Background |
 |---|---|---|
-| **WinDev-Base** | Shared tools, terminal configuration, fonts, environment scripts, and common utilities | Builder available |
-| **WinDev-MSYS2** | MSYS2 UCRT64 environment and scientific/development packages | Builder available |
-| **WinDev-Python** | Dedicated WinPython distribution and selected Python packages | Builder available |
-| **WinDev-ToolChains** | LLVM/Clang, MinGW-w64, portable MSVC, and Windows SDK | Builder available |
-| **WinDev-DotNet** | Portable .NET SDK and MicrostructureStudio NuGet dependency cache | Builder available |
+| **WinDev-Base** | Shared terminals, utilities, configurations, environment loaders, and workflow helpers | More than a decade of personal manual development environment setup |
+| **WinDev-MSYS2** | MSYS2 UCRT64, GNU toolchain, and scientific/development packages | C++ and scientific computing requirements during EvoSim development |
+| **WinDev-Python** | Dedicated WinPython distribution and scientific Python packages | Python requirements from EvoSim and the research workflow |
+| **WinDev-ToolChains** | LLVM/Clang, MinGW-w64, portable MSVC, and Windows SDK | Expansion towards multiple independently accessible native toolchains |
+| **WinDev-DotNet** | Portable .NET SDK and NuGet dependency environment | Recent addition, developed primarily for MicrostructureStudio |
 
-The five builders are maintained under the **Builders/** directory. Their build scripts, configuration, tests, download caches, and temporary work files are kept separate from the runtime payloads.
+All five modules have independent builders maintained under the `Builders/` directory.
 
-### Builder output
+### Module documentation
 
-A successful module build is published into a timestamped directory under **Build-Output/Staging**. For example:
+Each module has two documentation layers:
 
-```text
-Build-Output/
-└── Staging/
-    └── WinDev-Base-<timestamp>/
-        ├── Build-Status.json
-        └── WinDev-Base/
-            └── Build-Manifest.json
+| File | Purpose |
+|---|---|
+| `README.md` | What the module contains, technical details, setup, and usage instructions |
+| `Evolution.md` | Origin, historical development, practical experiences, and important design decisions |
+
+Read the individual module histories:
+
+- [WinDev-Base Evolution](WinDev-Base/Evolution.md)
+- [WinDev-MSYS2 Evolution](WinDev-MSYS2/Evolution.md)
+- [WinDev-Python Evolution](WinDev-Python/Evolution.md)
+- [WinDev-ToolChains Evolution](WinDev-ToolChains/Evolution.md)
+- [WinDev-DotNet Evolution](WinDev-DotNet/Evolution.md)
+
+Technical module documentation:
+
+- [WinDev-Base](WinDev-Base/README.md)
+- [WinDev-MSYS2](WinDev-MSYS2/README.md)
+- [WinDev-Python](WinDev-Python/README.md)
+- [WinDev-ToolChains](WinDev-ToolChains/README.md)
+- [WinDev-DotNet](WinDev-DotNet/README.md)
+
+---
+
+## Development Environments
+
+WinDev-Base provides common environment loaders that integrate the independent modules.
+
+The launcher makes the following environments available, depending on the modules present:
+
+| Environment | Description |
+|---|---|
+| MSYS2 | MSYS2 UCRT64 shell |
+| Python | Dedicated WinPython environment |
+| MinGW | MinGW-w64 GCC |
+| MSVC | Microsoft C/C++ toolchain |
+| ClangMinGW | Clang targeting MinGW |
+| ClangMSVC | Clang targeting MSVC |
+| Python + MSYS2 | WinPython integrated with MSYS2 |
+| Python + MinGW | WinPython integrated with MinGW |
+| Python + MSVC | WinPython integrated with MSVC |
+| Python + ClangMinGW | WinPython integrated with Clang/MinGW |
+| Python + ClangMSVC | WinPython integrated with Clang/MSVC |
+
+The loaders configure the appropriate environment variables, include/library paths, and executable search paths.
+
+The .NET environment can also be initialized from an open WinDev terminal:
+
+```bat
+call "%WINDEV_BASE%\_Toolchains\loadenv_DotNet.cmd"
 ```
 
-The builder does not modify the original runtime source directory. It prepares and validates a separate staged result before publishing it as a completed build.
+---
 
-Builds also maintain module-specific downloads, logs, work directories, and caches under **Build-Output**. This directory is generated locally and is excluded from Git.
-
-## Getting started
+## Getting Started
 
 ### Download a published build
 
-Download the available distribution assets from:
+Download available distribution assets from:
 
 **[WinDev Releases](https://github.com/harshn05/WinDev-Builds/releases)**
 
-The published distribution uses a launcher executable and compressed module images. Check the release's **checksum.txt** before using the downloaded assets.
+The published distribution uses the WinDev launcher and compressed module images.
 
-The module archives use the **.iso.zst** extension. Decompress the modules to their corresponding **.iso** files with Zstandard, then place the launcher and the ISO files together:
+Check the release's `checksum.txt` before using the downloaded assets.
+
+The module archives use the `.iso.zst` extension. Decompress them to their corresponding `.iso` files using Zstandard.
+
+Place the launcher and module images together:
 
 ```text
 WinDev/
@@ -81,9 +228,9 @@ WinDev/
 └── WinDev-DotNet.iso
 ```
 
-A module can also be supplied as an extracted directory instead of an ISO. The launcher retains the traditional directory and ISO discovery behaviour for deployments that do not use the generated module map.
+A module can also be supplied as an extracted directory instead of an ISO. The launcher retains the traditional directory and ISO discovery behaviour when a generated module map is not present.
 
-Run **WinDev.exe** to open the launcher.
+Run `WinDev.exe` to open the launcher.
 
 ### Choose a terminal
 
@@ -96,47 +243,21 @@ Run **WinDev.exe** to open the launcher.
 
 Windows Terminal is selected automatically if no selection is made within three seconds.
 
-## Development environments
+---
 
-The launcher provides environment profiles through the shared scripts in WinDev-Base.
+## Build from Source
 
-| Environment | Description |
-|---|---|
-| MSYS2 | MSYS2 UCRT64 shell |
-| Python | WinPython |
-| MinGW | MinGW-w64 GCC |
-| MSVC | Microsoft C/C++ toolchain |
-| ClangMinGW | Clang targeting MinGW |
-| ClangMSVC | Clang targeting MSVC |
-| Python + MSYS2 | WinPython integrated with MSYS2 |
-| Python + MinGW | WinPython integrated with MinGW |
-| Python + MSVC | WinPython integrated with MSVC |
-| Python + ClangMinGW | WinPython integrated with Clang/MinGW |
-| Python + ClangMSVC | WinPython integrated with Clang/MSVC |
-
-The availability of a profile depends on the modules present in the deployment.
-
-To initialize the .NET environment in an open WinDev terminal, run:
-
-```bat
-call "%WINDEV_BASE%\_Toolchains\loadenv_DotNet.cmd"
-```
-
-The .NET loader reads `WINDEV_MODULE_DOTNET_DIR` from the generated module map and retains the extracted-folder and ISO fallback paths.
-
-## Build from source
-
-The following workflow builds the five modules currently supported by the automated builder system.
+WinDev has independent builders for its five runtime modules.
 
 ### Requirements
 
 - Windows x64.
-- Internet access for upstream downloads and package installation.
-- Sufficient free disk space for downloads, temporary extraction, staging, and the completed modules.
+- Internet connectivity for upstream downloads and package installation.
+- Sufficient free disk space for downloads, extraction, caches, temporary work, staging, and completed modules.
 - PowerShell for deployment and packaging.
-- MSVC Build Tools and the Windows SDK only when rebuilding the native launcher.
+- MSVC Build Tools and Windows SDK only when rebuilding the native launcher.
 
-The builders use the embedded CPython runtime where available and have documented fallbacks to a Python installation on PATH. Individual builders may have additional requirements; see their README files.
+The builders prefer the embedded CPython runtime supplied by WinDev-Base where applicable. Individual builders may have additional requirements documented in their respective READMEs.
 
 ### 1. Build WinDev-Base
 
@@ -154,7 +275,9 @@ Builders\WinDev-MSYS2\Build\Build.cmd plan
 Builders\WinDev-MSYS2\Build\Build.cmd build
 ```
 
-The builder creates a fresh MSYS2 installation, installs the configured package inventory, applies the documented ITK/HDF5 compatibility fixes, validates the runtime, and stages the completed module. The pacman package archive cache is retained separately so later builds can reuse downloads when package versions still match.
+Creates a fresh MSYS2 UCRT64 environment, installs the configured package inventory, applies the documented ITK/HDF5 compatibility patches, performs the MINC2 runtime DLL placement, and validates the completed module.
+
+The pacman package archive cache is retained separately to allow reuse across builds when package versions match.
 
 ### 3. Build WinDev-Python
 
@@ -163,7 +286,9 @@ Builders\WinDev-Python\Build\Build.cmd plan
 Builders\WinDev-Python\Build\Build.cmd build
 ```
 
-The builder discovers a compatible stable WinPython release, verifies its SHA-256 checksum, installs the configured packages using the staged WinPython interpreter, and validates the resulting module. It does not use MSYS2 Python for package installation.
+Discovers a compatible stable WinPython release, verifies its SHA-256 checksum, installs the configured packages using the staged WinPython interpreter, and validates the runtime.
+
+It does not use MSYS2 Python for package installation.
 
 ### 4. Build WinDev-ToolChains
 
@@ -172,30 +297,32 @@ Builders\WinDev-ToolChains\Build\Build.cmd plan
 Builders\WinDev-ToolChains\Build\Build.cmd build
 ```
 
-The builder assembles LLVM/Clang, MinGW-w64 UCRT, and portable MSVC with the Windows SDK. Upstream release archives are checksum-verified before extraction.
+Assembles LLVM/Clang, MinGW-w64 UCRT, and portable MSVC with the Windows SDK.
 
-By default, the MSVC setup retains the upstream interactive license prompt. For a deliberately unattended build, the operator can explicitly pass:
+Upstream release archives are checksum-verified before extraction.
+
+The builder retains the upstream interactive Microsoft license prompt by default. An authorized operator who has reviewed the applicable terms can explicitly opt into unattended acceptance:
 
 ```bat
 Builders\WinDev-ToolChains\Build\Build.cmd build --accept-msvc-license
 ```
 
-Use this option only after reviewing the applicable Microsoft terms and confirming that you are authorized to accept them. The file **WinDev-ToolChains/accept_license_for_msvc.txt** is an informational notice, not an acceptance record or consent token.
+This option should only be used when the operator is authorized to accept the applicable Microsoft terms. See the [ToolChains documentation](WinDev-ToolChains/README.md) and [Builder documentation](Builders/WinDev-ToolChains/README.md).
 
 ### 5. Build WinDev-DotNet
 
-~~~bat
+```bat
 Builders\WinDev-DotNet\Build\Build.cmd plan
 Builders\WinDev-DotNet\Build\Build.cmd build
-~~~
+```
 
-The builder prefers a sibling local MicrostructureStudio checkout and derives its .NET SDK release channel from that project's target framework. It selects the latest stable SDK in that channel from Microsoft's release metadata. For NuGet, it restores the project as authored (so the current checkout can build offline), then resolves a second latest-stable direct/transitive dependency graph. Both graphs and existing package-cache contents are carried into the portable module.
+The builder derives the .NET SDK release channel from the MicrostructureStudio project target framework, selects the latest stable compatible SDK, and creates a portable NuGet dependency cache.
 
-The builder does not pin a specific SDK patch version or maintain a hardcoded Avalonia/dependency inventory. The project file determines the target framework; NuGet.org determines the latest compatible stable package versions at build time. The builder does not silently modify the MicrostructureStudio source project file.
+It prefers a sibling local MicrostructureStudio checkout. The baseline project dependency graph and latest-stable dependency graph are retained without modifying the original project file.
 
-### Builder documentation and tests
+### Builder documentation
 
-Each builder has its own README with its configuration, requirements, commands, output layout, and validation details:
+Each builder has its own documentation covering configuration, requirements, commands, output layout, validation, and tests:
 
 - [WinDev-Base Builder](Builders/WinDev-Base/README.md)
 - [WinDev-MSYS2 Builder](Builders/WinDev-MSYS2/README.md)
@@ -203,7 +330,9 @@ Each builder has its own README with its configuration, requirements, commands, 
 - [WinDev-ToolChains Builder](Builders/WinDev-ToolChains/README.md)
 - [WinDev-DotNet Builder](Builders/WinDev-DotNet/README.md)
 
-Unit tests can be run independently. For example:
+### Builder tests
+
+Run the unit tests independently:
 
 ```bat
 python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
@@ -213,11 +342,87 @@ python -m unittest discover -s Builders\WinDev-ToolChains\Build\tests -v
 python -m unittest discover -s Builders\WinDev-DotNet\Build\tests -v
 ```
 
-Unit tests validate builder logic. They do not replace a complete Windows build or runtime/compiler smoke test.
+Unit tests validate builder logic. They do not replace complete Windows builds, runtime checks, or compiler smoke tests.
 
-## Build the native launcher
+---
 
-The launcher is implemented in C++ using native Win32 APIs. Its source and build files are maintained in **WinDevLauncherBuilder/**.
+## Builder Architecture
+
+The build infrastructure is deliberately kept separate from runtime modules.
+
+A successful build is published into a timestamped staging directory under `Build-Output/Staging`.
+
+For example:
+
+```text
+Build-Output/
+└── Staging/
+    └── WinDev-Base-<timestamp>/
+        ├── Build-Status.json
+        └── WinDev-Base/
+            └── Build-Manifest.json
+```
+
+Builds also maintain module-specific downloads, caches, logs, locks, and temporary work directories under `Build-Output`.
+
+The original runtime source directory is not modified during a build.
+
+The general build lifecycle is:
+
+1. Resolve the configured upstream packages and versions.
+2. Download and cache the required assets.
+3. Extract and assemble the runtime in an isolated work area.
+4. Apply module-specific configuration and integration steps.
+5. Validate the resulting runtime.
+6. Generate the build manifest and status information.
+7. Publish the validated result into a timestamped staging directory.
+
+Each module has its own implementation and validation rules.
+
+`Build-Manifest.json` records relevant information about the resulting module, including package versions, upstream sources, checksums, and validation results where supported.
+
+---
+
+## Deploy the Staged Modules
+
+After successfully building all five modules, run:
+
+```bat
+Deploy.cmd
+```
+
+This invokes `Deploy.PS1`, which:
+
+1. Selects the latest completed staging build for each module.
+2. Checks that required runtime files and toolchain components are present.
+3. Copies `WinDevLauncherBuilder/WinDev.exe` into the deployment directory.
+4. Generates `WinDev/WinDev-Modules.cmd` containing the absolute paths of all five staged modules.
+
+The resulting local deployment is intentionally small:
+
+```text
+WinDev/
+├── WinDev.exe
+└── WinDev-Modules.cmd
+```
+
+The large modules remain in their timestamped staging directories.
+
+The launcher and environment scripts resolve module locations through the generated module map.
+
+This is a **path-based, zero-copy deployment**. It does not copy the modules into `WinDev/`, and it does not create directory junctions or symbolic links.
+
+**Important:** The generated module map contains absolute paths. Keep the staging directories at those locations while using this deployment. Run `Deploy.cmd` again after moving the repository, changing the output location, or rebuilding modules at new paths.
+
+When the module map is absent, the launchers retain the traditional relative-directory and ISO discovery behaviour.
+
+---
+
+## Native Launcher
+
+The WinDev launcher is implemented in C++ using native Win32 APIs.
+
+Its source and build files are maintained separately under:
 
 ```text
 WinDevLauncherBuilder/
@@ -231,51 +436,24 @@ WinDevLauncherBuilder/
 └── build-msvc.cmd
 ```
 
-Open an **x64 MSVC Developer Command Prompt** and run:
+Open an x64 MSVC Developer Command Prompt and run:
 
 ```bat
 cd WinDevLauncherBuilder
 build-msvc.cmd
 ```
 
-The build requires **cl.exe**, **link.exe**, and **rc.exe**. It uses C++17, optimization, and **/MT** to statically link the MSVC runtime.
+The build requires `cl.exe`, `link.exe`, and `rc.exe`.
 
-The generated executable remains in **WinDevLauncherBuilder/WinDev.exe**. It embeds the three terminal launcher scripts and the application icon. The scripts are extracted beside the executable when it starts.
+The launcher embeds the terminal launcher scripts and application icon as resources. The scripts are extracted beside the executable when it starts.
 
-The build script does not create a duplicate executable in the repository root. Deployment copies the launcher into the generated deployment directory.
+The generated executable remains in `WinDevLauncherBuilder/WinDev.exe`. Deployment copies it into the generated `WinDev/` directory.
 
 See [WinDevLauncherBuilder](WinDevLauncherBuilder/README.md) for further details.
 
-## Deploy the staged modules
+---
 
-After successfully building Base, MSYS2, Python, ToolChains, and DotNet, run:
-
-```bat
-Deploy.cmd
-```
-
-This invokes **Deploy.PS1**, which:
-
-1. Selects the latest completed staging build for each of the five modules.
-2. Checks that required runtime files and toolchain components are present.
-3. Copies **WinDevLauncherBuilder/WinDev.exe** into the **WinDev/** deployment directory.
-4. Generates **WinDev/WinDev-Modules.cmd** with the absolute paths of all five staged modules.
-
-The resulting layout is intentionally small:
-
-```text
-WinDev/
-├── WinDev.exe
-└── WinDev-Modules.cmd
-```
-
-The large modules remain in their timestamped staging directories. The launcher and environment scripts resolve them through the generated module map. This is a **path-based, zero-copy deployment**: it does not copy the modules into WinDev/, and it does not create directory junctions or symbolic links.
-
-**Important:** the generated module map contains absolute paths. Keep the staging directories at those locations while using this deployment. Run **Deploy.cmd** again after moving the repository, changing the output location, or rebuilding modules at new paths.
-
-When the module map is absent, the launchers retain the traditional relative-directory and ISO discovery behaviour.
-
-## Optional ISO packaging
+## Optional ISO Packaging
 
 The repository also contains a folder-to-ISO packaging workflow:
 
@@ -283,11 +461,17 @@ The repository also contains a folder-to-ISO packaging workflow:
 mkisozst-oscdimg.cmd
 ```
 
-It uses **oscdimg.exe** to create ISO images and **zstd.exe** to compress them. The workflow operates on the module directories at the repository root; it is separate from the timestamped builder staging and path-based deployment workflow.
+It uses `oscdimg.exe` to create ISO images and `zstd.exe` to compress them.
 
-The packager uses metadata-based incremental change detection (relative paths, file sizes, and modification times), not full content hashing. Review its source and the module contents before using it to prepare release images.
+This packaging workflow is separate from timestamped builder staging and path-based deployment. It operates on module directories at the repository root, so verify that those directories contain the intended complete runtime payloads before preparing release images.
 
-## Repository layout
+The packager uses metadata-based incremental change detection based on relative paths, file sizes, and modification times. It does not perform full content hashing.
+
+Always review the packaging inputs and verify release checksums before distribution.
+
+---
+
+## Repository Layout
 
 ```text
 WinDev-Builds/
@@ -300,10 +484,24 @@ WinDev-Builds/
 │   └── WinDev-DotNet/Build/
 │
 ├── WinDev-Base/
+│   ├── README.md
+│   └── Evolution.md
+│
 ├── WinDev-MSYS2/
+│   ├── README.md
+│   └── Evolution.md
+│
 ├── WinDev-Python/
+│   ├── README.md
+│   └── Evolution.md
+│
 ├── WinDev-ToolChains/
+│   ├── README.md
+│   └── Evolution.md
+│
 ├── WinDev-DotNet/
+│   ├── README.md
+│   └── Evolution.md
 │
 ├── WinDevLauncherBuilder/
 │   ├── WinDevLauncher.cpp
@@ -323,27 +521,45 @@ WinDev-Builds/
 └── LICENSE
 ```
 
-**Builders/** contains build-time infrastructure. The module directories contain runtime payloads or module-specific source/configuration. **WinDevLauncherBuilder/** contains the native launcher source and its build output. Generated build caches, logs, work directories, and staging outputs are kept under **Build-Output/** and are not part of the source repository.
+The `Builders/` directory contains build-time infrastructure. The module directories contain runtime payloads and module-specific documentation/configuration. `WinDevLauncherBuilder/` contains the native launcher source and build output.
 
-## Design principles
+Generated downloads, caches, logs, work directories, and staging outputs are kept under `Build-Output/` and are not part of the source repository.
 
-- Keep runtime modules independent.
-- Separate build-time infrastructure from runtime payloads.
-- Prefer official upstream sources and verify downloaded archives.
-- Cache downloads to avoid unnecessary repeated transfers.
-- Never modify the source module while building a staged result.
-- Validate staged outputs before deployment or distribution.
-- Keep module paths explicit rather than copying large runtimes during local deployment.
-- Keep user and machine-specific configuration out of the shared runtime wherever practical.
+---
 
-## Known limitations
+## Design Principles
+
+- **Independent modules:** Keep runtime environments separately maintainable.
+- **Separation of concerns:** Keep build-time infrastructure outside runtime payloads.
+- **Portable distributions:** Prefer portable upstream releases and avoid unnecessary system-wide installation.
+- **Verified downloads:** Use official upstream sources and verify archive checksums where available.
+- **Persistent caches:** Reuse downloaded assets and package archives across builds.
+- **Safe builds:** Never modify the original runtime source while preparing a staged result.
+- **Validation before publication:** Validate staged outputs before treating them as completed builds.
+- **Explicit integration:** Resolve module paths through generated configuration rather than copying large runtimes.
+- **Practical evolution:** Preserve useful configurations and accumulated development experience while allowing individual modules to evolve.
+
+---
+
+## Known Limitations
 
 - WinDev is pre-alpha and active development continues.
-- Some upstream package sources are rolling releases, so different builds may contain different versions. Check each module's **Build-Manifest.json**.
-- The .NET builder derives its SDK release channel from the current MicrostructureStudio project target framework. SDK patch/build versions and NuGet package versions are discovered dynamically at build time.
-- Path-based deployment depends on the absolute staging paths written into **WinDev-Modules.cmd**.
+- Some upstream package sources are rolling releases, so different builds may contain different versions. Check each module's `Build-Manifest.json`.
+- The .NET builder derives its SDK release channel from the current MicrostructureStudio project target framework.
+- Path-based deployment depends on the absolute staging paths written into `WinDev-Modules.cmd`.
 - The optional ISO packager uses metadata-based change detection rather than content hashes.
-- A source checkout alone is not a complete runnable distribution; build the modules or use the published release assets.
+- A source checkout alone is not a complete runnable distribution. Build the modules or use the published release assets.
+- Unit-test success does not replace full runtime and application testing on Windows.
+
+---
+
+## Related Projects
+
+- [EvoSim](https://github.com/harshn05) - Computational materials science research and software development background.
+- [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio) - Avalonia/.NET application with a native C++ core.
+- [cpldd](https://github.com/harshn05/cpldd) - Windows DLL dependency analysis and deployment utility.
+
+---
 
 ## Contributing
 
@@ -354,8 +570,10 @@ When reporting an issue, include:
 - Windows version and architecture.
 - WinDev release or module build ID.
 - Selected terminal and development environment.
-- Module format (path-based deployment, extracted directory, or ISO).
+- Module format: path-based deployment, extracted directory, or ISO.
 - Relevant error messages, build logs, and the module's build manifest where applicable.
+
+---
 
 ## License
 
