@@ -2,26 +2,28 @@
 
 .
 ├── accept_license_for_msvc.txt
-├── clang
-│   ├── bin
-│   ├── include
-│   ├── lib
-│   ├── libexec
-│   └── share
-├── mingw64
-│   ├── bin
-│   ├── include
-│   ├── lib
-│   ├── libexec
-│   ├── mingwvars.bat
-│   ├── share
-│   ├── version_info.txt
-│   └── x86_64-w64-mingw32
-├── msvc
-│   ├── VC
-│   ├── Windows Kits
-│   └── setup_x64.bat
+├── clang/
+│   ├── bin/
+│   ├── include/
+│   ├── lib/
+│   ├── libexec/
+│   └── share/
+├── mingw64/
+│   ├── bin/
+│   ├── include/
+│   ├── lib/
+│   ├── libexec/
+│   ├── mingwvars.bat
+│   ├── share/
+│   ├── version_info.txt
+│   └── x86_64-w64-mingw32/
+├── msvc/
+│   ├── VC/
+│   ├── Windows Kits/
+│   └── setup_x64.bat
 └── portable-msvc.py
+
+17 directories, 5 files
 
 2. clang folder is latest release (https://github.com/llvm/llvm-project/releases/latest), fully extracted .tar.zst for Windows x64 (64-bit)
    (as of 01|Dec|20026 https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/clang+llvm-23.1.6-x86_64-pc-windows-msvc.tar.zst)
