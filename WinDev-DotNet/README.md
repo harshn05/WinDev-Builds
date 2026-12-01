@@ -1,320 +1,379 @@
 # WinDev-DotNet
 
+**Portable .NET SDK and NuGet environment for Windows development.**
 
+WinDev-DotNet is a self-contained, portable .NET SDK environment used primarily for developing and building [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio).
 
+It consists of the official Windows x64 .NET SDK distribution and a project-specific NuGet global-packages cache. The SDK and its NuGet dependencies are kept together so that development can continue without repeatedly downloading packages or depending on a system-wide .NET installation.
 
-- For a manually created module this folder looks liks:
+This module was first created manually. The automated builder was introduced later to reproduce and maintain the same working environment.
 
+---
+
+## 1. Original Manual Setup
+
+The first WinDev-DotNet module was assembled manually, before any builder scripts existed.
+
+The initial setup was deliberately simple:
+
+1. Download the official Windows x64 .NET SDK binary ZIP from Microsoft.
+2. Extract the ZIP contents directly into the `WinDev-DotNet` directory.
+3. Configure the portable .NET and NuGet environment through the existing WinDev loader.
+4. Compile MicrostructureStudio using its normal build workflow.
+
+The original manual installation used **.NET SDK 11.0.100**, downloaded on December 2, 2026.
+
+[Original .NET SDK 11.0.100 Windows x64 binary ZIP](https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/sdk-11.0.100-windows-x64-binaries-zip)
+
+This version is recorded here as part of the module's history. It is not a version restriction for future builds.
+
+The binary ZIP distribution was used instead of the Windows installer. No system-wide .NET installation or registry configuration was needed.
+
+### 1.1 Original directory structure
+
+The extracted SDK provides the usual .NET directory layout:
 
 ```text
-.
+WinDev-DotNet/
 ├── LICENSE.txt
-├── NuGet
-│   ├── HttpCache
-│   ├── Packages
-│   │   ├── avalonia
-│   │   ├── avalonia.angle.windows.natives
-│   │   ├── avalonia.buildservices
-│   │   ├── avalonia.desktop
-│   │   ├── avalonia.freedesktop
-│   │   ├── avalonia.freedesktop.atspi
-│   │   ├── avalonia.harfbuzz
-│   │   ├── avalonia.native
-│   │   ├── avalonia.remote.protocol
-│   │   ├── avalonia.skia
-│   │   ├── avalonia.themes.fluent
-│   │   ├── avalonia.win32
-│   │   ├── avalonia.x11
-│   │   ├── harfbuzzsharp
-│   │   ├── harfbuzzsharp.nativeassets.linux
-│   │   ├── harfbuzzsharp.nativeassets.macos
-│   │   ├── harfbuzzsharp.nativeassets.webassembly
-│   │   ├── harfbuzzsharp.nativeassets.win32
-│   │   ├── microcom.runtime
-│   │   ├── microsoft.aspnetcore.app.runtime.win-x64
-│   │   ├── microsoft.netcore.app.runtime.win-x64
-│   │   ├── microsoft.windowsdesktop.app.runtime.win-x64
-│   │   ├── skiasharp
-│   │   ├── skiasharp.nativeassets.linux
-│   │   ├── skiasharp.nativeassets.macos
-│   │   ├── skiasharp.nativeassets.webassembly
-│   │   ├── skiasharp.nativeassets.win32
-│   │   └── tmds.dbus.protocol
-│   └── PluginsCache
 ├── ThirdPartyNotices.txt
 ├── dnx.cmd
 ├── dotnet.exe
-├── host
-│   └── fxr
-│       └── 11.0.0
-├── packs
-│   ├── Microsoft.AspNetCore.App.Ref
-│   │   └── 11.0.0
-│   ├── Microsoft.NETCore.App.Host.win-x64
-│   │   └── 11.0.0
-│   ├── Microsoft.NETCore.App.Ref
-│   │   └── 11.0.0
-│   └── Microsoft.WindowsDesktop.App.Ref
-│       └── 11.0.0
-├── sdk
-│   └── 11.0.100
-│       ├── AppHostTemplate
-│       ├── Azure.Core.dll
-│       ├── Azure.Monitor.OpenTelemetry.Exporter.dll
-│       ├── Containers
-│       ├── Current
-│       ├── DotnetTools
-│       ├── Extensions
-│       ├── FSharp
-│       ├── KnownWorkloadManifests.txt
-│       ├── MSBuild.deps.json
-│       ├── MSBuild.dll
-│       ├── MSBuild.exe
-│       ├── MSBuild.runtimeconfig.json
-│       ├── Microsoft
-│       ├── Microsoft.AspNetCore.DeveloperCertificates.XPlat.dll
-│       ├── Microsoft.Bcl.AsyncInterfaces.dll
-│       ├── Microsoft.Build.Framework.dll
-│       ├── Microsoft.Build.Framework.tlb
-│       ├── Microsoft.Build.NuGetSdkResolver.dll
-│       ├── Microsoft.Build.Tasks.Core.dll
-│       ├── Microsoft.Build.Utilities.Core.dll
-│       ├── Microsoft.Build.dll
-│       ├── Microsoft.CSharp.CrossTargeting.targets
-│       ├── Microsoft.CSharp.CurrentVersion.targets
-│       ├── Microsoft.CSharp.targets
-│       ├── Microsoft.CodeAnalysis.CSharp.dll
-│       ├── Microsoft.CodeAnalysis.dll
-│       ├── Microsoft.CodeCoverage.IO.dll
-│       ├── Microsoft.Common.CrossTargeting.targets
-│       ├── Microsoft.Common.CurrentVersion.targets
-│       ├── Microsoft.Common.Test.targets
-│       ├── Microsoft.Common.overridetasks
-│       ├── Microsoft.Common.targets
-│       ├── Microsoft.Common.tasks
-│       ├── Microsoft.Deployment.DotNet.Releases.dll
-│       ├── Microsoft.DotNet.Cli.CommandLine.dll
-│       ├── Microsoft.DotNet.Cli.CoreUtils.dll
-│       ├── Microsoft.DotNet.Cli.CoreUtils.xml
-│       ├── Microsoft.DotNet.Cli.Definitions.dll
-│       ├── Microsoft.DotNet.Cli.Definitions.xml
-│       ├── Microsoft.DotNet.Cli.Utils.dll
-│       ├── Microsoft.DotNet.Configurer.dll
-│       ├── Microsoft.DotNet.InternalAbstractions.dll
-│       ├── Microsoft.DotNet.NativeWrapper.dll
-│       ├── Microsoft.DotNet.ProjectTools.dll
-│       ├── Microsoft.DotNet.ProjectTools.xml
-│       ├── Microsoft.DotNet.SdkResolver.dll
-│       ├── Microsoft.DotNet.TemplateLocator.dll
-│       ├── Microsoft.Extensions.Configuration.Binder.dll
-│       ├── Microsoft.Extensions.Configuration.EnvironmentVariables.dll
-│       ├── Microsoft.Extensions.Configuration.dll
-│       ├── Microsoft.Extensions.DependencyInjection.dll
-│       ├── Microsoft.Extensions.DependencyModel.dll
-│       ├── Microsoft.Extensions.FileSystemGlobbing.dll
-│       ├── Microsoft.Extensions.Logging.Configuration.dll
-│       ├── Microsoft.Extensions.Logging.Console.dll
-│       ├── Microsoft.Extensions.Logging.dll
-│       ├── Microsoft.Extensions.Options.ConfigurationExtensions.dll
-│       ├── Microsoft.Identity.Client.Extensions.Msal.dll
-│       ├── Microsoft.Identity.Client.dll
-│       ├── Microsoft.IdentityModel.Abstractions.dll
-│       ├── Microsoft.Managed.After.targets
-│       ├── Microsoft.Managed.Before.targets
-│       ├── Microsoft.Managed.targets
-│       ├── Microsoft.NET.HostModel.dll
-│       ├── Microsoft.NET.Sdk.WorkloadMSBuildSdkResolver.dll
-│       ├── Microsoft.NET.Sdk.WorkloadManifestReader.dll
-│       ├── Microsoft.NET.StringTools.dll
-│       ├── Microsoft.NET.props
-│       ├── Microsoft.NETCoreSdk.BundledCliTools.props
-│       ├── Microsoft.NETCoreSdk.BundledMSBuildInformation.props
-│       ├── Microsoft.NETCoreSdk.BundledVersions.props
-│       ├── Microsoft.NETFramework.CurrentVersion.props
-│       ├── Microsoft.NETFramework.CurrentVersion.targets
-│       ├── Microsoft.NETFramework.props
-│       ├── Microsoft.NETFramework.targets
-│       ├── Microsoft.TemplateEngine.Abstractions.dll
-│       ├── Microsoft.TemplateEngine.Abstractions.xml
-│       ├── Microsoft.TemplateEngine.Cli.dll
-│       ├── Microsoft.TemplateEngine.Cli.xml
-│       ├── Microsoft.TemplateEngine.Core.Contracts.dll
-│       ├── Microsoft.TemplateEngine.Core.Contracts.xml
-│       ├── Microsoft.TemplateEngine.Core.dll
-│       ├── Microsoft.TemplateEngine.Core.xml
-│       ├── Microsoft.TemplateEngine.Edge.dll
-│       ├── Microsoft.TemplateEngine.Edge.xml
-│       ├── Microsoft.TemplateEngine.Orchestrator.RunnableProjects.dll
-│       ├── Microsoft.TemplateEngine.Orchestrator.RunnableProjects.xml
-│       ├── Microsoft.TemplateEngine.Utils.dll
-│       ├── Microsoft.TemplateEngine.Utils.xml
-│       ├── Microsoft.TemplateSearch.Common.dll
-│       ├── Microsoft.TemplateSearch.Common.xml
-│       ├── Microsoft.TestPlatform.Build.dll
-│       ├── Microsoft.TestPlatform.CommunicationUtilities.dll
-│       ├── Microsoft.TestPlatform.CoreUtilities.dll
-│       ├── Microsoft.TestPlatform.CrossPlatEngine.dll
-│       ├── Microsoft.TestPlatform.PlatformAbstractions.dll
-│       ├── Microsoft.TestPlatform.Utilities.dll
-│       ├── Microsoft.TestPlatform.VsTestConsole.TranslationLayer.dll
-│       ├── Microsoft.TestPlatform.targets
-│       ├── Microsoft.VisualBasic.CrossTargeting.targets
-│       ├── Microsoft.VisualBasic.CurrentVersion.targets
-│       ├── Microsoft.VisualBasic.targets
-│       ├── Microsoft.VisualStudio.SolutionPersistence.dll
-│       ├── Microsoft.VisualStudio.TestPlatform.Client.dll
-│       ├── Microsoft.VisualStudio.TestPlatform.Common.dll
-│       ├── Microsoft.VisualStudio.TestPlatform.ObjectModel.dll
-│       ├── Microsoft.Win32.Msi.dll
-│       ├── NETCoreSdkRuntimeIdentifierChain.txt
-│       ├── Newtonsoft.Json.dll
-│       ├── NuGet.Build.Tasks.Console.dll
-│       ├── NuGet.Build.Tasks.Console.runtimeconfig.json
-│       ├── NuGet.Build.Tasks.Pack.dll
-│       ├── NuGet.Build.Tasks.Pack.targets
-│       ├── NuGet.Build.Tasks.dll
-│       ├── NuGet.CommandLine.XPlat.deps.json
-│       ├── NuGet.CommandLine.XPlat.dll
-│       ├── NuGet.CommandLine.XPlat.runtimeconfig.json
-│       ├── NuGet.Commands.dll
-│       ├── NuGet.Common.dll
-│       ├── NuGet.Configuration.dll
-│       ├── NuGet.Credentials.dll
-│       ├── NuGet.DependencyResolver.Core.dll
-│       ├── NuGet.Frameworks.dll
-│       ├── NuGet.LibraryModel.dll
-│       ├── NuGet.Packaging.dll
-│       ├── NuGet.ProjectModel.dll
-│       ├── NuGet.Protocol.dll
-│       ├── NuGet.RestoreEx.targets
-│       ├── NuGet.Versioning.dll
-│       ├── NuGet.props
-│       ├── NuGet.targets
-│       ├── OpenTelemetry.Api.ProviderBuilderExtensions.dll
-│       ├── OpenTelemetry.Api.dll
-│       ├── OpenTelemetry.Exporter.InMemory.dll
-│       ├── OpenTelemetry.Exporter.OpenTelemetryProtocol.dll
-│       ├── OpenTelemetry.Extensions.Hosting.dll
-│       ├── OpenTelemetry.Instrumentation.Http.dll
-│       ├── OpenTelemetry.Instrumentation.Runtime.dll
-│       ├── OpenTelemetry.PersistentStorage.Abstractions.dll
-│       ├── OpenTelemetry.PersistentStorage.FileSystem.dll
-│       ├── OpenTelemetry.dll
-│       ├── PortableRuntimeIdentifierGraph.json
-│       ├── ProjectData
-│       ├── PrunePackageData
-│       ├── Roslyn
-│       ├── RuntimeIdentifierGraph.json
-│       ├── SdkResolvers
-│       ├── Sdks
-│       ├── Spectre.Console.dll
-│       ├── System.ClientModel.dll
-│       ├── System.CodeDom.dll
-│       ├── System.CommandLine.StaticCompletions.dll
-│       ├── System.CommandLine.StaticCompletions.xml
-│       ├── System.CommandLine.dll
-│       ├── System.Configuration.ConfigurationManager.dll
-│       ├── System.Diagnostics.EventLog.dll
-│       ├── System.Formats.Nrbf.dll
-│       ├── System.IO.Hashing.dll
-│       ├── System.Memory.Data.dll
-│       ├── System.Reflection.MetadataLoadContext.dll
-│       ├── System.Resources.Extensions.dll
-│       ├── System.Security.Cryptography.Pkcs.dll
-│       ├── System.Security.Cryptography.ProtectedData.dll
-│       ├── System.Security.Cryptography.Xml.dll
-│       ├── System.ServiceProcess.ServiceController.dll
-│       ├── TestHostNetFramework
-│       ├── cs
-│       ├── datacollector.deps.json
-│       ├── datacollector.dll
-│       ├── datacollector.dll.config
-│       ├── datacollector.runtimeconfig.json
-│       ├── de
-│       ├── dotnet-aot.dll
-│       ├── dotnet.deps.json
-│       ├── dotnet.dll
-│       ├── dotnet.runtimeconfig.json
-│       ├── es
-│       ├── fr
-│       ├── it
-│       ├── ja
-│       ├── ko
-│       ├── minimumMSBuildVersion
-│       ├── pl
-│       ├── pt-BR
-│       ├── redist.deps.json
-│       ├── redist.runtimeconfig.json
-│       ├── ref
-│       ├── ru
-│       ├── runtimes
-│       ├── testhost-latest.runtimeconfig.json
-│       ├── testhost.deps.json
-│       ├── testhost.dll
-│       ├── tr
-│       ├── trustedroots
-│       ├── vstest.console.deps.json
-│       ├── vstest.console.dll
-│       ├── vstest.console.dll.config
-│       ├── vstest.console.runtimeconfig.json
-│       ├── zh-Hans
-│       └── zh-Hant
-├── sdk-manifests
-│   ├── 11.0.100
-│   │   ├── microsoft.net.workload.emscripten.current
-│   │   ├── microsoft.net.workload.emscripten.net10
-│   │   ├── microsoft.net.workload.emscripten.net6
-│   │   ├── microsoft.net.workload.emscripten.net7
-│   │   ├── microsoft.net.workload.emscripten.net8
-│   │   ├── microsoft.net.workload.emscripten.net9
-│   │   ├── microsoft.net.workload.mono.toolchain.current
-│   │   ├── microsoft.net.workload.mono.toolchain.net10
-│   │   ├── microsoft.net.workload.mono.toolchain.net6
-│   │   ├── microsoft.net.workload.mono.toolchain.net7
-│   │   ├── microsoft.net.workload.mono.toolchain.net8
-│   │   └── microsoft.net.workload.mono.toolchain.net9
-│   └── 11.0.100-preview.6
-│       ├── microsoft.net.sdk.android
-│       ├── microsoft.net.sdk.ios
-│       ├── microsoft.net.sdk.maccatalyst
-│       ├── microsoft.net.sdk.macos
-│       ├── microsoft.net.sdk.maui
-│       └── microsoft.net.sdk.tvos
-├── shared
-│   ├── Microsoft.AspNetCore.App
-│   │   └── 11.0.0
-│   ├── Microsoft.NETCore.App
-│   │   └── 11.0.0
-│   └── Microsoft.WindowsDesktop.App
-│       └── 11.0.0
-└── templates
-    └── 11.0.0
-        ├── microsoft.dotnet.common.itemtemplates.11.0.100.nupkg
-        ├── microsoft.dotnet.common.projecttemplates.11.0.11.0.100.nupkg
-        ├── microsoft.dotnet.web.itemtemplates.11.0.11.0.0.nupkg
-        ├── microsoft.dotnet.web.projecttemplates.11.0.11.0.0.nupkg
-        ├── microsoft.dotnet.winforms.projecttemplates.11.0.0-rtm.26529.118.nupkg
-        ├── microsoft.dotnet.wpf.projecttemplates.11.0.0-rtm.26529.118.nupkg
-        └── microsoft.mcpserver.projecttemplates.11.0.11.0.0.nupkg
-
-106 directories, 183 files
+│
+├── host/
+│   └── fxr/
+│       └── 11.0.0/
+│
+├── packs/
+│   ├── Microsoft.AspNetCore.App.Ref/
+│   ├── Microsoft.NETCore.App.Host.win-x64/
+│   ├── Microsoft.NETCore.App.Ref/
+│   └── Microsoft.WindowsDesktop.App.Ref/
+│
+├── sdk/
+│   └── 11.0.100/
+│
+├── sdk-manifests/
+│   └── 11.0.100/
+│
+├── shared/
+│   ├── Microsoft.AspNetCore.App/
+│   ├── Microsoft.NETCore.App/
+│   └── Microsoft.WindowsDesktop.App/
+│
+├── templates/
+│   └── 11.0.0/
+│
+└── NuGet/
+    ├── HttpCache/
+    ├── Packages/
+    └── PluginsCache/
 ```
 
+The `NuGet` directory is not part of the extracted SDK archive. It is the portable NuGet package environment created and populated through normal project compilation.
 
+---
 
-- Latest version of dot net is extracted here, Which is https://dotnet.microsoft.com/en-us/download/dotnet/thank-you/sdk-11.0.100-windows-x64-binaries-zip as of today 02|Dec|2026.
-- The NuGet Folder is actually package cache such as Avalonic etc (For Portability)
+## 2. NuGet: The Key to Portability
 
+The most important part of WinDev-DotNet, apart from the SDK itself, is its `NuGet/Packages` directory.
 
+This is the NuGet global-packages cache used by MicrostructureStudio.
 
-## How WinDev-DontNet Builder is expected to handle it
+It was not populated by manually downloading individual packages or maintaining a separate package list. The normal .NET build process populated it automatically.
 
-Portable Windows x64 .NET SDK module used by WinDev.
+### 2.1 How the original workflow worked
 
-The module is generated by the [WinDev-DotNet Builder documentation](https://github.com/harshn05/WinDev-Builds/blob/main/Builders/WinDev-DotNet/README.md). It contains the latest stable SDK matching the current target framework in [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio), plus a NuGet package cache populated from that project's dependency graph. The SDK channel is inferred from `TargetFramework` / `TargetFrameworks`; no SDK patch version or separate channel is pinned in the builder.
+Before compiling MicrostructureStudio, the .NET environment was initialized from an open WinDev terminal:
 
-The NuGet package cache is intentionally project-oriented for MicrostructureStudio. It contains both the current project-as-authored dependency graph (including RID-specific assets) and the latest-stable updated graph resolved by the builder. Existing complete package versions are preserved across module builds. `NuGet/PackageInventory.json` records the baseline graph, latest-stable graph, and the package versions actually carried by the module. Framework/reference packs already supplied by the SDK remain in `packs/` and are recorded separately in the inventory.
+```bat
+call "%WINDEV_BASE%\_Toolchains\loadenv_DotNet.cmd"
+```
 
-`NuGet/HttpCache` is disposable and can be cleared. `NuGet/Packages` is the package store used by the portable .NET environment. `NuGet/PluginsCache` is created for NuGet plugin state. Scratch files remain in the user's local NuGet scratch directory.
+The loader locates the .NET SDK and configures the portable NuGet environment.
 
-The runtime is resolved through `WINDEV_MODULE_DOTNET_DIR` in path-based deployments. The loader also retains extracted-folder and ISO fallback support.
+In particular, it sets:
+
+```bat
+set "NUGET_ROOT=%DOTNET_ROOT%\NuGet"
+
+set "NUGET_PACKAGES=%NUGET_ROOT%\Packages"
+
+set "NUGET_HTTP_CACHE_PATH=%NUGET_ROOT%\HttpCache"
+
+set "NUGET_PLUGINS_CACHE_PATH=%NUGET_ROOT%\PluginsCache"
+```
+
+Consequently, the .NET SDK uses the `NuGet/Packages` directory inside WinDev-DotNet instead of the default user-profile NuGet package directory.
+
+No special NuGet commands or CMake modifications are required. The environment is inherited by applications launched from the WinDev terminal.
+
+### 2.2 First compilation
+
+On the first MicrostructureStudio compilation, the normal .NET build process performs NuGet dependency restoration.
+
+The SDK automatically resolves and downloads all required direct and transitive dependencies into:
+
+```text
+WinDev-DotNet/
+└── NuGet/
+    └── Packages/
+        ├── avalonia/
+        ├── avalonia.desktop/
+        ├── avalonia.themes.fluent/
+        ├── avalonia.skia/
+        ├── harfbuzzsharp/
+        ├── harfbuzzsharp.nativeassets.win32/
+        ├── skiasharp/
+        ├── skiasharp.nativeassets.win32/
+        ├── microcom.runtime/
+        └── ...
+```
+
+Each package is stored in its own package-ID and version directory. The package contents include NuGet metadata, package archives, libraries, reference assemblies, build files, analyzers and runtime-specific assets as supplied by the package.
+
+The cache may contain dependencies for multiple platforms, such as Windows, Linux, macOS and WebAssembly, depending on the resolved project dependency graph.
+
+There is no need to download these packages separately or copy them manually.
+
+### 2.3 Subsequent compilations
+
+Once the dependencies have been downloaded, subsequent compilations reuse the packages already present in `NuGet/Packages`.
+
+The typical workflow becomes:
+
+```text
+First compilation:
+    Restore dependencies from NuGet.org
+                    |
+                    v
+    Store packages in NuGet/Packages
+                    |
+                    v
+    Compile MicrostructureStudio
+
+Subsequent compilations:
+    Reuse NuGet/Packages
+                    |
+                    v
+    Compile MicrostructureStudio
+```
+
+As long as the required package versions are present and the dependency configuration has not changed, the project can be restored and compiled without downloading the same dependencies again.
+
+This was the original portability objective: keep the SDK and the project's required NuGet packages together.
+
+An offline compilation is therefore possible once the required packages have been restored successfully. Adding or changing dependencies, package versions, target frameworks or runtime identifiers may require additional packages and an initial online restore.
+
+### 2.4 NuGet directory policy
+
+| Directory | Purpose | Treatment |
+|---|---|---|
+| `NuGet/Packages` | Direct and transitive project dependencies | **Preserve** |
+| `NuGet/HttpCache` | Temporary HTTP and metadata cache | Disposable |
+| `NuGet/PluginsCache` | NuGet plugin cache | Preserve or recreate as needed |
+| `%LOCALAPPDATA%\NuGet\Scratch` | NuGet temporary scratch data | User-local |
+
+**Important:** Do not confuse the HTTP cache with the global-packages cache.
+
+`HttpCache` can be cleared after use. `Packages` is the important portable dependency store and must be retained.
+
+---
+
+## 3. Automated Builder (Added Later)
+
+After the manual setup was working reliably, an independent builder was introduced to automate the creation and maintenance of WinDev-DotNet.
+
+The builder reproduces the same basic idea:
+
+- Obtain the official .NET SDK binary distribution.
+- Extract it into a clean staging directory.
+- Restore MicrostructureStudio dependencies into a portable NuGet cache.
+- Retain the existing package versions needed by the project.
+- Validate the SDK and package inventory.
+- Publish a completed timestamped module.
+
+The builder does not install .NET system-wide, modify the Windows registry, or modify the MicrostructureStudio source repository.
+
+Documentation and implementation:
+
+- [WinDev-DotNet Builder](../Builders/WinDev-DotNet/README.md)
+- [Builder source code](../Builders/WinDev-DotNet/Build/)
+- [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio)
+
+### 3.1 SDK version selection
+
+The builder reads the current `TargetFramework` or `TargetFrameworks` from MicrostructureStudio's project file.
+
+For example:
+
+```xml
+<TargetFramework>net11.0</TargetFramework>
+```
+
+This determines the .NET SDK release channel.
+
+The builder then discovers the latest stable SDK version from Microsoft's official release metadata, selects the Windows x64 binary ZIP and verifies its SHA-512 checksum before extraction.
+
+SDK patch versions are not hardcoded in the builder configuration.
+
+### 3.2 NuGet dependency handling
+
+The builder uses a temporary copy of the MicrostructureStudio project file.
+
+It performs two dependency workflows:
+
+1. **Baseline restore:** Restores the project exactly as authored, including its current direct and transitive dependencies and runtime-specific packages.
+2. **Latest-stable update:** Updates direct package references and resolves the latest stable compatible transitive dependency versions.
+
+The updated dependency graph is scanned repeatedly when new transitive dependencies are introduced.
+
+Both dependency graphs are retained in the portable NuGet cache. Existing complete package versions from earlier module builds are also preserved.
+
+The builder does not silently modify the original MicrostructureStudio `.csproj`.
+
+This separation allows the existing project to continue using its current dependency versions while the module also carries the latest-stable dependency environment.
+
+### 3.3 Builder commands
+
+Run from the WinDev-Builds repository root:
+
+```bat
+Builders\WinDev-DotNet\Build\Build.cmd plan
+
+Builders\WinDev-DotNet\Build\Build.cmd build
+
+Builders\WinDev-DotNet\Build\Build.cmd validate
+
+Builders\WinDev-DotNet\Build\Build.cmd clean
+```
+
+The builder produces timestamped staging directories under:
+
+```text
+Build-Output/
+├── Cache/
+│   └── WinDev-DotNet/
+│       └── NuGet/
+│           └── Packages/
+│
+├── Downloads/
+│   └── WinDev-DotNet/
+│
+├── Logs/
+│
+├── Work/
+│
+└── Staging/
+    └── WinDev-DotNet-<build-id>/
+        ├── Build-Status.json
+        └── WinDev-DotNet/
+            ├── dotnet.exe
+            ├── sdk/
+            ├── packs/
+            ├── shared/
+            ├── host/
+            ├── templates/
+            ├── sdk-manifests/
+            ├── NuGet/
+            │   ├── Packages/
+            │   ├── HttpCache/
+            │   ├── PluginsCache/
+            │   └── PackageInventory.json
+            └── Build-Manifest.json
+```
+
+The original runtime source directory is not modified by the builder.
+
+---
+
+## 4. Deployment and Environment Integration
+
+WinDev uses path-based deployment for its runtime modules.
+
+The deployment script writes the selected DotNet staging directory into:
+
+```text
+WinDev/WinDev-Modules.cmd
+```
+
+The generated configuration includes:
+
+```bat
+set "WINDEV_MODULE_DOTNET_DIR=<absolute path to WinDev-DotNet>"
+```
+
+The shared Base module's `loadenv_DotNet.cmd` uses this path to locate the selected SDK.
+
+It also retains the traditional extracted-directory and ISO fallback mechanisms.
+
+### Initialize .NET
+
+From an open WinDev terminal:
+
+```bat
+call "%WINDEV_BASE%\_Toolchains\loadenv_DotNet.cmd"
+```
+
+The loader configures:
+
+- `DOTNET_ROOT`
+- `DOTNET_ROOT_X64`
+- `DOTNET_MULTILEVEL_LOOKUP`
+- `NUGET_ROOT`
+- `NUGET_PACKAGES`
+- `NUGET_HTTP_CACHE_PATH`
+- `NUGET_PLUGINS_CACHE_PATH`
+- `NUGET_SCRATCH`
+- `PATH`
+
+Once initialized, all child processes launched from that terminal inherit the portable .NET and NuGet environment.
+
+This includes CMake, Ninja, MSBuild and the project's normal build commands.
+
+No project-specific NuGet path configuration is required in MicrostructureStudio.
+
+---
+
+## 5. Offline Portability
+
+The primary objective of the portable NuGet environment is to avoid repeated dependency downloads and permit development without an active internet connection.
+
+The intended workflow is:
+
+1. Initialize the .NET environment using `loadenv_DotNet.cmd`.
+2. Perform the first online compilation to populate the portable NuGet package cache.
+3. Retain `NuGet/Packages` with the WinDev-DotNet module.
+4. Disconnect from the internet.
+5. Compile MicrostructureStudio again using the same project dependency configuration.
+
+If all required packages and SDK components are already available locally, the project can restore from the portable cache and compile without contacting NuGet.org.
+
+This behaviour was verified by successfully building and running MicrostructureStudio with the internet deliberately disabled.
+
+The offline test is important because it verifies the complete development workflow, rather than merely checking whether `dotnet.exe` starts.
+
+---
+
+## 6. Design Principles
+
+- Keep the .NET SDK self-contained and portable.
+- Use the official Windows x64 binary distribution.
+- Keep NuGet packages alongside the SDK.
+- Let normal project compilation populate the NuGet package cache.
+- Preserve previously downloaded package versions.
+- Treat the HTTP cache as disposable, not the global-packages cache.
+- Avoid machine-wide installations and registry dependencies.
+- Keep the original manual setup documented even after automating it.
+- Validate actual offline project compilation, not only SDK availability.
+
+---
+
+## Related Projects
+
+- [WinDev-Builds](https://github.com/harshn05/WinDev-Builds)
+- [MicrostructureStudio](https://github.com/harshn05/MicrostructureStudio)
+
+---
+
+*WinDev-DotNet: A portable .NET SDK, a persistent NuGet cache, and an offline-capable development environment.*
