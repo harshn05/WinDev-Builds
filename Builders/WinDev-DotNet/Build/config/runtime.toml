@@ -1,0 +1,19 @@
+[dotnet]
+architecture = "win-x64"
+release_index_url = "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+
+[project]
+repository = "https://github.com/harshn05/MicrostructureStudio"
+branch = "main"
+project_path = "managed/MicrostructureStudio.csproj"
+raw_url = "https://raw.githubusercontent.com/harshn05/MicrostructureStudio/main/managed/MicrostructureStudio.csproj"
+
+[nuget]
+source_name = "nuget.org"
+source_url = "https://api.nuget.org/v3/index.json"
+packages_dir = "NuGet/Packages"
+http_cache_dir = "NuGet/HttpCache"
+plugins_cache_dir = "NuGet/PluginsCache"
+scratch_dir = "Scratch"
+restore_rid = "win-x64"
+self_contained = true

@@ -28,11 +28,12 @@ function Write-ModuleConfig(
     [string]$Base,
     [string]$MSYS2,
     [string]$Python,
-    [string]$ToolChains
+    [string]$ToolChains,
+    [string]$DotNet
 ) {
     # These values are written to a CMD file and later imported with CALL.
     # Reject characters that could be expanded or interpreted by CMD.
-    foreach ($path in @($Base, $MSYS2, $Python, $ToolChains)) {
+    foreach ($path in @($Base, $MSYS2, $Python, $ToolChains, $DotNet)) {
         if ($path.Contains('%') -or $path.Contains('"') -or $path.Contains('!') -or $path.Contains([char]13) -or $path.Contains([char]10)) {
             throw "Module path contains a CMD-sensitive character (%, !, quote, or newline): $path"
         }
@@ -45,7 +46,8 @@ function Write-ModuleConfig(
         ('set "WINDEV_MODULE_BASE_DIR={0}"' -f $Base),
         ('set "WINDEV_MODULE_MSYS2_DIR={0}"' -f $MSYS2),
         ('set "WINDEV_MODULE_PYTHON_DIR={0}"' -f $Python),
-        ('set "WINDEV_MODULE_TOOLCHAINS_DIR={0}"' -f $ToolChains)
+        ('set "WINDEV_MODULE_TOOLCHAINS_DIR={0}"' -f $ToolChains),
+        ('set "WINDEV_MODULE_DOTNET_DIR={0}"' -f $DotNet)
     )
 
     $temporary = "$ModuleConfig.tmp"
@@ -75,10 +77,12 @@ $Base = Get-LatestBuild 'WinDev-Base' 'WinDev-Base'
 $MSYS2 = Get-LatestBuild 'WinDev-MSYS2' 'WinDev-MSYS2'
 $Python = Get-LatestBuild 'WinDev-Python' 'WinDev-Python'
 $ToolChains = Get-LatestBuild 'WinDev-ToolChains' 'WinDev-ToolChains'
+$DotNet = Get-LatestBuild 'WinDev-DotNet' 'WinDev-DotNet'
 
 # Validate all selected staging modules before updating deployment paths.
 $required = @(
     @{ Path = (Join-Path $Base '_Toolchains\loadenv_WinPython.cmd'); Label = 'WinDev-Base Python loader' },
+    @{ Path = (Join-Path $Base '_Toolchains\loadenv_DotNet.cmd'); Label = 'WinDev-Base .NET loader' },
     @{ Path = (Join-Path $Base '_Toolchains\login_MSYS2_UCRT64.bat'); Label = 'WinDev-Base MSYS2 loader' },
     @{ Path = (Join-Path $Base '_Toolchains\resolve_ToolChains.cmd'); Label = 'WinDev-Base ToolChains resolver' },
     @{ Path = (Join-Path $MSYS2 'usr\bin\bash.exe'); Label = 'MSYS2 bash.exe' },
@@ -93,7 +97,13 @@ $required = @(
     @{ Path = (Join-Path $ToolChains 'msvc\setup_x64.bat'); Label = 'MSVC setup script' },
     @{ Path = (Join-Path $ToolChains 'msvc\Windows Kits\10\Include'); Label = 'Windows SDK headers' },
     @{ Path = (Join-Path $ToolChains 'accept_license_for_msvc.txt'); Label = 'MSVC license-awareness notice' },
-    @{ Path = (Join-Path $ToolChains 'Build-Manifest.json'); Label = 'ToolChains build manifest' }
+    @{ Path = (Join-Path $ToolChains 'Build-Manifest.json'); Label = 'ToolChains build manifest' },
+    @{ Path = (Join-Path $DotNet 'dotnet.exe'); Label = '.NET SDK executable' },
+    @{ Path = (Join-Path $DotNet 'sdk'); Label = '.NET SDK directory' },
+    @{ Path = (Join-Path $DotNet 'host\fxr'); Label = '.NET host framework resolver' },
+    @{ Path = (Join-Path $DotNet 'NuGet\Packages'); Label = 'Portable NuGet package cache' },
+    @{ Path = (Join-Path $DotNet 'NuGet\PackageInventory.json'); Label = 'NuGet package inventory' },
+    @{ Path = (Join-Path $DotNet 'Build-Manifest.json'); Label = '.NET build manifest' }
 )
 foreach ($item in $required) {
     if (-not (Test-Path -LiteralPath $item.Path)) {
@@ -119,16 +129,17 @@ Write-Host "Base      : $Base"
 Write-Host "MSYS2     : $MSYS2"
 Write-Host "Python    : $Python"
 Write-Host "ToolChains: $ToolChains"
+Write-Host "DotNet    : $DotNet"
 Write-Host "Launcher  : $LauncherSource"
 
 # Only the launcher and a small CMD configuration file are placed in WinDev/.
 # Large modules remain in their staging locations and are referenced in place.
 Copy-Item -LiteralPath $LauncherSource -Destination (Join-Path $Deploy 'WinDev.exe') -Force
-Write-ModuleConfig -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains
+Write-ModuleConfig -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains -DotNet $DotNet
 
 Write-Host "`nPath-based WinDev deployment updated successfully!" -ForegroundColor Green
 Write-Host "Location     : $Deploy"
 Write-Host "Launcher     : $(Join-Path $Deploy 'WinDev.exe')"
 Write-Host "Module config: $ModuleConfig"
-Write-Host 'All four modules are referenced directly from staging. No module copies or junctions were created.'
+Write-Host 'All five modules are referenced directly from staging. No module copies or junctions were created.'
 Write-Host 'Existing module directories, if any, were left untouched.'
