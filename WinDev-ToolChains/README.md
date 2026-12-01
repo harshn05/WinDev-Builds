@@ -1,7 +1,9 @@
-1. This folder contains
+# WinDev-ToolChains
+
+This module contains the compiler toolchains used by WinDev on Windows x64.
 
 ```text
-.
+WinDev-ToolChains/
 ├── accept_license_for_msvc.txt
 ├── clang/
 │   ├── bin/
@@ -22,32 +24,59 @@
 │   ├── VC/
 │   ├── Windows Kits/
 │   └── setup_x64.bat
-└── portable-msvc.py
-
-17 directories, 5 files
+└── Build-Manifest.json
 ```
 
-2. clang folder is latest release (https://github.com/llvm/llvm-project/releases/latest), fully extracted .tar.zst for Windows x64 (64-bit)
-   (as of 01|Dec|20026 https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.6/clang+llvm-23.1.6-x86_64-pc-windows-msvc.tar.zst)
-   
-3. mingw64 is from, winlibs.com (https://github.com/brechtsanders/winlibs_mingw/releases/), latest GCC with POSIX threads, ucrt runtime, seh error handling system for Win64 platform.
-(as of 01|Dec|2026 https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/winlibs-x86_64-posix-seh-gcc-16.2.0-mingw-w64ucrt-14.0.0-r3.7z). simply extract 7z file
-  
-4.  portable-msvc.py is https://gist.github.com/mmozeiko/7f3162ec2988e81e56d5c4e22cde9977#file-portable-msvc-py. The following leads to portable msvc folder
+The builder also keeps the selected upstream release information and SHA-256 hashes in `Build-Manifest.json`.
 
-```cmd
-rmdir msvc /s/q
-curl https://gist.githubusercontent.com/mmozeiko/7f3162ec2988e81e56d5c4e22cde9977/raw/portable-msvc.py | python - --accept-license --target=x64 --host=x64
-rmdir downloads /s/q
-pause
-```
- accept_license_for_msvc.txt shows that it is assumed that you agree with the license terms of msvc. 
+## Toolchains
 
-```cmd
-C:\Users\harshn\Desktop\WinDev\WinDev-ToolChains ❯ python portable-msvc.py
-Downloading MSVC v14.52 and Windows SDK v28000
-Do you accept Visual Studio license at https://go.microsoft.com/fwlink/?LinkId=2327714 [Y/N] ? y
-```
+### Clang / LLVM
 
+The `clang` directory is built from the official Windows x64 MSVC-compatible LLVM release archive:
 
+https://github.com/llvm/llvm-project/releases/latest
 
+The builder selects the latest stable `clang+llvm-*-x86_64-pc-windows-msvc.tar.zst` asset, verifies its SHA-256 digest from the GitHub release API, and extracts it into `clang/`.
+
+### MinGW-w64
+
+The `mingw64` directory is built from WinLibs:
+
+https://github.com/brechtsanders/winlibs_mingw/releases/
+
+The builder selects the latest stable x86_64 POSIX / SEH / UCRT `.7z` package and verifies its SHA-256 digest before extraction.
+
+### Portable MSVC and Windows SDK
+
+The `msvc` directory is generated using the upstream portable MSVC script:
+
+https://gist.github.com/mmozeiko/7f3162ec2988e81e56d5c4e22cde9977
+
+The script downloads the MSVC compiler/linker tools and Windows SDK without requiring the full Visual Studio installation. The output includes the relative `setup_x64.bat` environment initializer.
+
+`portable-msvc.py` is a build-time tool and is kept in the ToolChains Builder's download cache. It is not required in the runtime module.
+
+## MSVC license awareness
+
+`accept_license_for_msvc.txt` is an informational notice for WinDev users. It is included to make users aware that using MSVC involves Microsoft's Visual Studio license terms and associated restrictions.
+
+**This file is not a consent record and does not mean that a user has accepted the license.** The ToolChains Builder does not inspect this file to determine consent. By default, the upstream script displays the relevant Microsoft license URL and asks the user directly for an interactive Y/N decision.
+
+For an unattended build, an operator may explicitly pass `--accept-msvc-license` to the ToolChains Builder. This forwards `--accept-license` to the upstream script and bypasses its prompt. Use this option only after reviewing the applicable terms and confirming that you are authorized to accept them for the intended installation. The builder cannot determine or grant that authority.
+
+Users should review the applicable terms before accepting and using MSVC. The license terms are published by Microsoft:
+
+https://go.microsoft.com/fwlink/?LinkId=2327714
+
+## Loading environments
+
+WinDev-Base provides the environment loaders:
+
+- `loadenv_MSVC.cmd`
+- `loadenv_MinGW.cmd`
+- `loadenv_Clang.cmd`
+- `loadenv_ClangMSVC.cmd`
+- `loadenv_ClangMinGW.cmd`
+
+The loaders resolve this module through `WinDev-Modules.cmd` in path-based deployments. Traditional `WinDev-ToolChains` folder and ISO layouts remain supported.

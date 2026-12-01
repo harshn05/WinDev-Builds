@@ -1,0 +1,25 @@
+[build]
+module_name = "WinDev-ToolChains"
+source_directory = "WinDev-ToolChains"
+output_directory = "Build-Output"
+
+[github]
+api_accept = "application/vnd.github+json"
+user_agent = "WinDev-ToolChains-Builder/1.0"
+
+[llvm]
+release_api_url = "https://api.github.com/repos/llvm/llvm-project/releases?per_page=30"
+asset_pattern = "^clang\\+llvm-(?P<version>[0-9.]+)-x86_64-pc-windows-msvc\\.tar\\.zst$"
+
+[mingw]
+release_api_url = "https://api.github.com/repos/brechtsanders/winlibs_mingw/releases?per_page=30"
+asset_pattern = "^winlibs-x86_64-posix-seh-gcc-(?P<gcc>[0-9.]+)-mingw-w64ucrt-(?P<mingw>[0-9.]+)-(?P<revision>r[0-9]+)\\.7z$"
+
+[msvc]
+script_url = "https://gist.githubusercontent.com/mmozeiko/7f3162ec2988e81e56d5c4e22cde9977/raw/portable-msvc.py"
+visual_studio_channel = "latest"
+host = "x64"
+target = "x64"
+# Empty versions mean that portable-msvc.py should select the latest stable versions.
+msvc_version = ""
+sdk_version = ""
