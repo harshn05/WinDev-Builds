@@ -82,7 +82,27 @@ This led to a combination of:
 
 The result is a Windows environment that feels much closer to the terminal-driven workflow I was accustomed to on Linux.
 
-## 5. Current Organization
+## 5. Research Requirements and the Emergence of Specialized Environments
+
+During my PhD, I developed EvoSim, a software project that involved extensive use of C++, Python, and other development technologies.
+
+Working on EvoSim gave me the opportunity to explore different programming languages, compilers, development tools, libraries, and software ecosystems through actual research and implementation work.
+
+Rather than simply learning these technologies individually, I experienced their practical strengths and limitations while building and using research software. I gradually developed a better understanding of which tools were most suitable for particular tasks and how different technologies could complement one another.
+
+This experience also shaped the evolution of WinDev.
+
+Two important environments eventually emerged from these requirements:
+
+- **WinDev-MSYS2:** Originated from the requirements of C++ development and the need for a suitable GNU-based development environment on Windows.
+- **WinDev-Python:** Originated from the Python development requirements associated with EvoSim and my broader research workflow.
+
+These environments were not created as arbitrary additions to a tools collection. They grew out of practical requirements encountered while developing research software.
+
+WinDev-Base continued to evolve alongside them, providing the shared terminals, utilities, configurations, and environment integration that made working across these different development ecosystems more convenient.
+
+
+## 6. Current Organization
 
 The current directory structure is the result of this gradual evolution. The major components are organized as follows:
 
@@ -137,7 +157,7 @@ These scripts provide a common entry point for working with MSVC, MinGW, Clang, 
 
 They also provide the integration layer between WinDev-Base and the independently maintained WinDev modules.
 
-## 6. From Manual Setup to WinDev
+## 7. From Manual Setup to WinDev
 
 For many years, WinDev-Base was maintained entirely through manual installation and configuration.
 
@@ -164,7 +184,7 @@ This makes the environment easier to maintain and distribute while preserving th
 
 See [WinDev-Base Builder](../Builders/WinDev-Base/README.md) for the automated build and maintenance workflow.
 
-## 7. Role in the Current WinDev Architecture
+## 8. Role in the Current WinDev Architecture
 
 Today, WinDev-Base is the shared foundation of the modular WinDev environment.
 
@@ -180,7 +200,7 @@ The current architecture separates the development environment into independentl
 
 This separation allows individual modules to evolve independently while WinDev-Base continues to provide the common foundation.
 
-## 8. Design Philosophy
+## 9. Design Philosophy
 
 The principles behind WinDev-Base have evolved from years of practical use:
 
@@ -192,7 +212,7 @@ The principles behind WinDev-Base have evolved from years of practical use:
 - **Evolution:** Allow the environment to grow and change as development requirements evolve.
 - **Reproducibility:** Use the builder system to make the accumulated environment easier to maintain and distribute.
 
-## 9. A Personal Development Environment, Built Over Time
+## 10. A Personal Development Environment, Built Over Time
 
 WinDev-Base began as a small personal collection of terminals and useful tools.
 
