@@ -12,7 +12,14 @@ REM ============================================================
 REM WinDev / Python paths
 REM ============================================================
 
-set "WINDEV_PYTHON_DIR=%WINDEV%\WinDev-Python"
+REM Import deployment paths when running from a path-based deployment.
+REM If no module config exists, preserve the original folder/ISO layout.
+if exist "%WINDEV%\WinDev-Modules.cmd" call "%WINDEV%\WinDev-Modules.cmd"
+if defined WINDEV_MODULE_PYTHON_DIR (
+    set "WINDEV_PYTHON_DIR=%WINDEV_MODULE_PYTHON_DIR%"
+) else (
+    set "WINDEV_PYTHON_DIR=%WINDEV%\WinDev-Python"
+)
 set "WINDEV_PYTHON_ISO=%WINDEV%\WinDev-Python.iso"
 
 REM ============================================================
@@ -20,7 +27,7 @@ REM Locate Python
 REM ============================================================
 
 for /f "delims=" %%I in ('
-    %WINDEV%\WinDev.cmd LocateEnvironment ^
+    call "%WINDEV%\WinDev.cmd" LocateEnvironment ^
         "%WINDEV_PYTHON_DIR%" ^
         "%WINDEV_PYTHON_ISO%" ^
         "WinDev-Python"
@@ -82,6 +89,11 @@ set "INCLUDE=%PYTHONHOME%\include;%INCLUDE%"
 set "LIB=%PYTHONHOME%\libs;%LIB%"
 
 call "%WINDEV_PYTHON%\scripts\env.bat"
+if errorlevel 1 (
+    echo.
+    echo ERROR: WinPython environment initialization failed.
+    exit /b 1
+)
 
 set "PATH=%PYTHONHOME%;%PYTHONHOME%\Scripts;%PATH%"
 

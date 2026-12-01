@@ -20,7 +20,14 @@ REM ============================================================
 REM WinDev / MSYS2 paths
 REM ============================================================
 
-set "WINDEV_MSYS2_DIR=%WINDEV%\WinDev-MSYS2"
+REM Import deployment paths when running from a path-based deployment.
+REM If no module config exists, preserve the original folder/ISO layout.
+if exist "%WINDEV%\WinDev-Modules.cmd" call "%WINDEV%\WinDev-Modules.cmd"
+if defined WINDEV_MODULE_MSYS2_DIR (
+    set "WINDEV_MSYS2_DIR=%WINDEV_MODULE_MSYS2_DIR%"
+) else (
+    set "WINDEV_MSYS2_DIR=%WINDEV%\WinDev-MSYS2"
+)
 set "WINDEV_MSYS2_ISO=%WINDEV%\WinDev-MSYS2.iso"
 
 REM ============================================================
@@ -28,7 +35,7 @@ REM Locate MSYS2
 REM ============================================================
 
 for /f "delims=" %%I in ('
-    %WINDEV%\WinDev.cmd LocateEnvironment ^
+    call "%WINDEV%\WinDev.cmd" LocateEnvironment ^
         "%WINDEV_MSYS2_DIR%" ^
         "%WINDEV_MSYS2_ISO%" ^
         "WinDev-MSYS2"
@@ -77,7 +84,7 @@ REM ============================================================
 REM Writable runtime state
 REM ============================================================
 
-::set "WINDEVTEMP=%USERPROFILE%\Desktop\WinDevTemp" (Not Required, ALREADY SET BY WinDev.cmd)
+REM WINDEVTEMP is initialized by WinDev.cmd.
 set "HOME=%WINDEVTEMP%\msys2home"
 
 echo [WinDev] Writable runtime:
@@ -96,8 +103,7 @@ if /i "%~1"=="python" (
     echo [WinDev] Python integration requested.
     echo [WinDev] Starting MSYS2 and loading WinPython...
     echo.
-    "%WINDEV_MSYS2%\usr\bin\bash.exe" --login -i -c ^
-        "loadenv_WinPython; exec bash --login -i"
+    "%WINDEV_MSYS2%\usr\bin\bash.exe" --login -i -c "loadenv_WinPython; exec bash --login -i"
 ) else (
     echo.
     "%WINDEV_MSYS2%\usr\bin\bash.exe" --login -i

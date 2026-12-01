@@ -34,25 +34,31 @@ if exist WinDevLauncher.res del /q WinDevLauncher.res
 if exist WinDev.exe del /q WinDev.exe
 
 echo.
-echo [1/3] Compiling embedded resources...
+echo [1/4] Compiling embedded resources...
 rc.exe /nologo /fo WinDevLauncher.res WinDevLauncher.rc
 if errorlevel 1 goto :failed
 
 echo.
-echo [2/3] Compiling C++ launcher with MSVC...
+echo [2/4] Compiling C++ launcher with MSVC...
 cl.exe /nologo /utf-8 /std:c++17 /O2 /MT /EHsc /W4 /DUNICODE /D_UNICODE ^
     /c WinDevLauncher.cpp /Fo:WinDevLauncher.obj
 if errorlevel 1 goto :failed
 
 echo.
-echo [3/3] Linking WinDev.exe...
+echo [3/4] Linking WinDev.exe...
 link.exe /NOLOGO /OUT:WinDev.exe /SUBSYSTEM:CONSOLE /MACHINE:X64 /INCREMENTAL:NO ^
     WinDevLauncher.obj WinDevLauncher.res
 if errorlevel 1 goto :failed
 
 echo.
+echo [4/4] Updating repository-root WinDev.exe...
+copy /y "WinDev.exe" "..\WinDev.exe" >nul
+if errorlevel 1 goto :failed
+
+echo.
 echo SUCCESS: %CD%\WinDev.exe
 for %%I in (WinDev.exe) do echo Size: %%~zI bytes
+echo Updated: %CD%\..\WinDev.exe
 exit /b 0
 
 :failed

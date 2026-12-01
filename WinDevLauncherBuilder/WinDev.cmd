@@ -323,7 +323,14 @@ REM ============================================================
 
 set "PATH=%WINDEV%;%PATH%"
 
-set "WINDEV_BASE_DIR=%WINDEV%\WinDev-Base"
+REM Import the generated deployment map when available. This keeps
+REM large modules in staging and avoids copies, junctions and symlinks.
+if exist "%WINDEV%\WinDev-Modules.cmd" call "%WINDEV%\WinDev-Modules.cmd"
+if defined WINDEV_MODULE_BASE_DIR (
+    set "WINDEV_BASE_DIR=%WINDEV_MODULE_BASE_DIR%"
+) else (
+    set "WINDEV_BASE_DIR=%WINDEV%\WinDev-Base"
+)
 set "WINDEV_BASE_ISO=%WINDEV%\WinDev-Base.iso"
 
 REM ============================================================
@@ -349,7 +356,7 @@ REM TerminalInit is too late: Windows Terminal has already
 REM initialized its font renderer by that point.
 REM ============================================================
 
-call %WINDEV_BASE%\_Toolchains\loadMesloFonts.cmd
+call "%WINDEV_BASE%\_Toolchains\loadMesloFonts.cmd"
 
 
 REM ============================================================
@@ -514,13 +521,18 @@ if "%WINDEV:~-1%"=="\" set "WINDEV=%WINDEV:~0,-1%"
 
 set "WINDEVTEMP=%USERPROFILE%\Desktop\WinDevTemp"
 
+REM Reload the module map in the new terminal process.
+if exist "%WINDEV%\WinDev-Modules.cmd" call "%WINDEV%\WinDev-Modules.cmd"
+if defined WINDEV_MODULE_BASE_DIR (
+    set "WINDEV_BASE_DIR=%WINDEV_MODULE_BASE_DIR%"
+) else (
+    set "WINDEV_BASE_DIR=%WINDEV%\WinDev-Base"
+)
+set "WINDEV_BASE_ISO=%WINDEV%\WinDev-Base.iso"
 
 REM ------------------------------------------------------------
 REM Locate WinDev-Base
 REM ------------------------------------------------------------
-
-set "WINDEV_BASE_DIR=%WINDEV%\WinDev-Base"
-set "WINDEV_BASE_ISO=%WINDEV%\WinDev-Base.iso"
 
 for /f "delims=" %%I in ('call "%~f0" LocateEnvironment "%WINDEV_BASE_DIR%" "%WINDEV_BASE_ISO%" "WinDev-Base"') do (
     set "WINDEV_BASE=%%I"

@@ -11,11 +11,9 @@ The launcher embeds the following resources directly into `WinDev.exe`:
 
 The three CMD launchers are embedded as RCDATA resources and extracted beside the executable every time it starts, overwriting existing copies.
 
-The original batch logic is preserved. Since the files are extracted beside the EXE, their original `%~dp0` root detection continues to work naturally.
-
 ## Build
 
-Open the WinDev MSVC environment where the following tools are available in `PATH`:
+Open the WinDev MSVC x64 Developer Command Prompt where these tools are available in `PATH`:
 
 - `cl.exe` (MSVC C++ compiler)
 - `link.exe` (MSVC linker)
@@ -27,15 +25,33 @@ Run:
 build-msvc.cmd
 ```
 
-The build uses `/MT` to statically link the MSVC runtime, avoiding a dependency on the MSVC runtime DLLs for the launcher itself.
+The build uses `/MT` to statically link the MSVC runtime. On success, `build-msvc.cmd` also copies the newly built executable to the repository root as `WinDev.exe`, which is the executable consumed by `Deploy.PS1`.
 
 ## Output
 
-`WinDev.exe` is the only launcher file required for distribution.
+`WinDev.exe` is the only launcher file required for distribution. The executable contains the WinDev application icon and the three CMD scripts.
 
-On every run, it extracts or overwrites the three CMD files in its own directory. The WinDev-Base directory or ISO and terminal modules remain separate, as before.
+The executable directory must be writable because the CMD files are extracted beside it on every launch.
 
-The executable also contains the WinDev application icon.
+## Path-based module deployment
+
+`Deploy.PS1` selects the latest valid staged builds of `WinDev-Base`, `WinDev-MSYS2`, and `WinDev-Python`. It writes a small `WinDev-Modules.cmd` configuration file beside `WinDev.exe` containing their absolute paths.
+
+The launchers read this file and use the modules directly from their staging directories. They do not copy the modules, create directory junctions, or create symbolic links. This is suitable for locations such as Windows Sandbox mapped folders where junction creation may be denied.
+
+The module map is optional. When it is absent, the launchers retain the original relative-directory and ISO discovery behaviour.
+
+Because the CMD scripts are embedded in `WinDev.exe`, rebuild `WinDev.exe` after changing any file under `WinDevLauncherBuilder`:
+
+```cmd
+build-msvc.cmd
+```
+
+Then deploy with:
+
+```cmd
+Deploy.cmd
+```
 
 ## Behaviour
 
@@ -44,10 +60,10 @@ The executable also contains the WinDev application icon.
 - Supports Windows Terminal, ConEmu, and Alacritty + Zellij.
 - Launches the selected batch script only once and exits afterward.
 - `Q` exits without launching a terminal.
+- Supports modules located in separate staging directories through `WinDev-Modules.cmd`.
 
 ## Notes
 
 - This is a Windows x64 console application when built from an x64 MSVC toolchain.
-- The executable directory must be writable because the CMD files are extracted there.
 - No Python runtime or PyInstaller bootloader is involved.
 - The launcher uses native Win32 APIs and embeds its resources directly into the executable.
