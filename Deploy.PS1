@@ -62,6 +62,13 @@ if (-not (Test-Path -LiteralPath $Staging -PathType Container)) {
     throw "Staging directory not found: $Staging"
 }
 
+# The launcher is maintained and built inside WinDevLauncherBuilder.
+# Do not depend on a duplicate executable in the repository root.
+$LauncherSource = Join-Path $RepoRoot 'WinDevLauncherBuilder\WinDev.exe'
+if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) {
+    throw "WinDev launcher not found: $LauncherSource. Rebuild it using WinDevLauncherBuilder\build-msvc.cmd."
+}
+
 New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
 
 $Base = Get-LatestBuild 'WinDev-Base' 'WinDev-Base'
@@ -107,24 +114,21 @@ if (-not $MsvcCl) {
     throw "Selected ToolChains build does not contain MSVC x64 cl.exe under VC\Tools\MSVC."
 }
 
-$LauncherSource = Join-Path $RepoRoot 'WinDev.exe'
-if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) {
-    throw "WinDev.exe not found: $LauncherSource. Rebuild it using WinDevLauncherBuilder\build-msvc.cmd."
-}
-
 Write-Host "`nSelected builds:"
 Write-Host "Base      : $Base"
 Write-Host "MSYS2     : $MSYS2"
 Write-Host "Python    : $Python"
 Write-Host "ToolChains: $ToolChains"
+Write-Host "Launcher  : $LauncherSource"
 
-# Only a small CMD configuration file and the launcher are placed in WinDev/.
+# Only the launcher and a small CMD configuration file are placed in WinDev/.
 # Large modules remain in their staging locations and are referenced in place.
+Copy-Item -LiteralPath $LauncherSource -Destination (Join-Path $Deploy 'WinDev.exe') -Force
 Write-ModuleConfig -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains
-Copy-Item -LiteralPath $LauncherSource -Destination $Deploy -Force
 
 Write-Host "`nPath-based WinDev deployment updated successfully!" -ForegroundColor Green
 Write-Host "Location     : $Deploy"
+Write-Host "Launcher     : $(Join-Path $Deploy 'WinDev.exe')"
 Write-Host "Module config: $ModuleConfig"
 Write-Host 'All four modules are referenced directly from staging. No module copies or junctions were created.'
 Write-Host 'Existing module directories, if any, were left untouched.'
