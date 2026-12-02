@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import tempfile
 from contextlib import AbstractContextManager
@@ -11,6 +12,7 @@ from typing import Any
 
 MODULE = "WinDev-MSYS2"
 VALID_STATUSES = {"building", "completed", "failed", "cancelled", "abandoned"}
+_SAFE_BUILD_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 
 class BuildLockError(RuntimeError):
@@ -155,7 +157,6 @@ def write_build_status(
 
 def write_staging_status(stage_root: Path, build_id: str) -> Path:
     """Write the same canonical status contract into the staged build."""
-    # The builder's candidate is a hidden sibling of its final Staging folder.
     output_root = stage_root.parent.parent if stage_root.parent.name == "Staging" else stage_root.parent
     final_stage = output_root / "Staging" / f"{MODULE}-{build_id}"
     history_path = output_root / "Build-Status" / f"{MODULE}-{build_id}.json"
@@ -193,14 +194,24 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
     """Remove abandoned artifacts only. Caller must hold BuildLock."""
     removed: list[Path] = []
     status_root = output_root / "Build-Status"
-    statuses: dict[str, dict] = {}
+    statuses: dict[str, tuple[Path, dict[str, Any]]] = {}
     if status_root.is_dir():
         for path in status_root.glob(f"{MODULE}-*.json"):
+            filename_id = path.stem[len(MODULE) + 1:]
+            if not _SAFE_BUILD_ID.fullmatch(filename_id) or ".." in filename_id:
+                continue
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
-            statuses[str(payload.get("build_id", path.stem.removeprefix(f"{MODULE}-")))] = payload
+            # Never trust a payload-supplied ID for path construction.
+            if (
+                not isinstance(payload, dict)
+                or payload.get("module") != MODULE
+                or payload.get("build_id") != filename_id
+            ):
+                continue
+            statuses[filename_id] = (path, payload)
 
     staging_root = output_root / "Staging"
     if staging_root.is_dir():
@@ -214,7 +225,7 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
         for work_dir in work_root.iterdir():
             if not work_dir.is_dir():
                 continue
-            payload = statuses.get(work_dir.name, {})
+            payload = statuses.get(work_dir.name, (None, {}))[1]
             if payload.get("keep_work", False) and payload.get("status") in {
                 "failed", "cancelled", "completed", "abandoned"
             }:
@@ -226,11 +237,11 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
         except OSError:
             pass
 
-    for build_id, payload in statuses.items():
+    for build_id, (history_path, payload) in statuses.items():
         if payload.get("status") == "building":
             payload["status"] = "abandoned"
             payload["updated_at_utc"] = utc_now()
             payload["completed_at_utc"] = payload["updated_at_utc"]
             payload["error"] = "Temporary build artifacts removed by the clean command."
-            write_json_atomic(status_root / f"{MODULE}-{build_id}.json", payload)
+            write_json_atomic(history_path, payload)
     return removed

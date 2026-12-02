@@ -36,7 +36,7 @@ class LifecycleContractTests(unittest.TestCase):
         self.history.write_text(json.dumps(payload), encoding="utf-8")
         (self.stage / "Build-Status.json").write_text(json.dumps(payload), encoding="utf-8")
         manifest = {
-            "module": "WinDev-DotNet", "product": "WinDev-DotNet",
+            "schema_version": 1, "module": "WinDev-DotNet", "product": "WinDev-DotNet",
             "build_id": self.build_id, "build_status": "completed",
             "validation": {"status": "passed"},
         }
@@ -50,6 +50,18 @@ class LifecycleContractTests(unittest.TestCase):
         self.assertEqual(payload["schema_version"], 1)
         self.assertEqual(payload["module_path"], "Staging/WinDev-DotNet-test/WinDev-DotNet")
         self.assertEqual(payload["validation"], {"status": "passed"})
+
+    def test_legacy_status_is_adapted_to_canonical_schema(self):
+        legacy = {
+            "module": "WinDev-DotNet", "build_id": self.build_id,
+            "status": "building", "started_at": "2026-12-02T00:00:00Z",
+            "staging_candidate": str(self.root / "Staging" / ".candidate"),
+            "published_path": None, "error": None,
+        }
+        result = lifecycle._adapt_legacy_status(self.root, self.history, legacy)
+        self.assertEqual(result["schema_version"], 1)
+        self.assertEqual(result["status"], "building")
+        self.assertEqual(result["staging_path"], "Staging/WinDev-DotNet-test")
 
     def test_latest_validation_rejects_missing_history(self):
         with self.assertRaisesRegex(RuntimeError, "No valid completed"):
@@ -75,9 +87,10 @@ class LifecycleContractTests(unittest.TestCase):
         ]), patch.object(lifecycle, "validate_module", return_value={
             "module_dir": str(self.module), "sdk_version": "11.0.100",
             "package_count": 1, "validated": True
-        }):
+        }) as validator:
             result = lifecycle.validate_latest(self.root)
         self.assertEqual(result["build_id"], self.build_id)
+        self.assertEqual(validator.call_count, 1)
 
     def test_clean_marks_building_history_abandoned(self):
         payload = lifecycle._canonical_status(

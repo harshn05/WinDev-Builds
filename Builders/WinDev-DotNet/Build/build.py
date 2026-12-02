@@ -36,7 +36,7 @@ def main() -> int:
     try:
         return run(args)
     except KeyboardInterrupt:
-        print("\\n[WinDev] Cancelled by user.")
+        print("\n[WinDev] Cancelled by user.")
         return 130
     except Exception as exc:
         print(f"[WinDev][ERROR] {type(exc).__name__}: {exc}", file=sys.stderr)

@@ -11,7 +11,8 @@ if str(BUILD) not in sys.path:
     sys.path.insert(0, str(BUILD))
 
 from windev_msys2.build_state import (
-    BuildLock, BuildLockError, write_build_status, write_staging_status,
+    BuildLock, BuildLockError, clean_incomplete_builds, write_build_status,
+    write_staging_status,
 )
 from windev_msys2.manifest import write_manifest
 
@@ -72,6 +73,24 @@ class LifecycleContractTests(unittest.TestCase):
                     BuildLock(root).acquire()
             finally:
                 first.release()
+
+    def test_cleanup_rejects_mismatched_payload_build_id_without_path_write(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            status_root = root / "Build-Status"
+            status_root.mkdir()
+            outside = root / "outside.json"
+            malicious = {
+                "schema_version": 1, "module": "WinDev-MSYS2",
+                "build_id": "..", "status": "building",
+                "started_at_utc": "2026-12-02T00:00:00Z",
+            }
+            (status_root / "WinDev-MSYS2-safe-id.json").write_text(json.dumps(malicious))
+            clean_incomplete_builds(root)
+            self.assertFalse(outside.exists())
+            unchanged = json.loads((status_root / "WinDev-MSYS2-safe-id.json").read_text())
+            self.assertEqual(unchanged["build_id"], "..")
+            self.assertEqual(unchanged["status"], "building")
 
 
 if __name__ == "__main__":
