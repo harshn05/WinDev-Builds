@@ -7,7 +7,7 @@ $ModuleConfig = Join-Path $Deploy 'WinDev-Modules.cmd'
 
 . (Join-Path $PSScriptRoot 'Deploy-Lifecycle.ps1')
 
-function Write-ModuleConfig(
+function New-ModuleConfigContent(
     [string]$Base,
     [string]$MSYS2,
     [string]$Python,
@@ -30,11 +30,15 @@ function Write-ModuleConfig(
         ('set "WINDEV_MODULE_TOOLCHAINS_DIR={0}"' -f $ToolChains),
         ('set "WINDEV_MODULE_DOTNET_DIR={0}"' -f $DotNet)
     )
+    return (($lines -join "`r`n") + "`r`n")
+}
 
-    $temporary = "$ModuleConfig.tmp"
-    $encoding = [System.Text.UTF8Encoding]::new($false)
-    [System.IO.File]::WriteAllText($temporary, (($lines -join "`r`n") + "`r`n"), $encoding)
-    Move-Item -LiteralPath $temporary -Destination $ModuleConfig -Force
+function Assert-DeploymentTarget([string]$Path, [string]$Label) {
+    if (Test-Path -LiteralPath $Path) {
+        $item = Get-Item -LiteralPath $Path -Force
+        if (-not $item.PSIsContainer) { return }
+        throw "Deployment $Label destination is a directory, not a file: $Path"
+    }
 }
 
 if (-not (Test-Path -LiteralPath $OutputRoot -PathType Container)) {
@@ -46,7 +50,7 @@ if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) {
     throw "WinDev launcher not found: $LauncherSource. Rebuild it using WinDevLauncherBuilder\build-msvc.cmd."
 }
 
-# Every module is fully discovered and validated before WinDev/ is created or touched.
+# Discover and validate every module before touching the deployment directory.
 $BaseBuild = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-Base' -RequiredRelativePaths @(
     '_Toolchains\loadenv_WinPython.cmd', '_Toolchains\loadenv_DotNet.cmd',
     '_Toolchains\login_MSYS2_UCRT64.bat', '_Toolchains\resolve_ToolChains.cmd'
@@ -70,22 +74,79 @@ $Python = $PythonBuild.ModulePath
 $ToolChains = $ToolChainsBuild.ModulePath
 $DotNet = $DotNetBuild.ModulePath
 
-Write-Host "`nSelected validated builds (newest valid candidate per module):"
-Write-Host "Base      : $($BaseBuild.BuildId)"
-Write-Host "MSYS2     : $($MSYS2Build.BuildId)"
-Write-Host "Python    : $($PythonBuild.BuildId)"
-Write-Host "ToolChains: $($ToolChainsBuild.BuildId)"
-Write-Host "DotNet    : $($DotNetBuild.BuildId)"
-Write-Host "Launcher  : $LauncherSource"
+$configContent = New-ModuleConfigContent -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains -DotNet $DotNet
 
-# Deployment mutation begins only after all five modules and the launcher pass validation.
-New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
-Copy-Item -LiteralPath $LauncherSource -Destination (Join-Path $Deploy 'WinDev.exe') -Force
-Write-ModuleConfig -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains -DotNet $DotNet
+# Preflight both destinations before creating temporary files or replacing either artifact.
+$launcherDestination = Join-Path $Deploy 'WinDev.exe'
+Assert-DeploymentTarget -Path $launcherDestination -Label 'launcher'
+Assert-DeploymentTarget -Path $ModuleConfig -Label 'module configuration'
+
+$deployExisted = Test-Path -LiteralPath $Deploy -PathType Container
+if (-not $deployExisted) {
+    New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
+}
+
+$token = [guid]::NewGuid().ToString('N')
+$launcherTemp = Join-Path $Deploy ('.WinDev.exe.' + $token + '.tmp')
+$configTemp = Join-Path $Deploy ('.WinDev-Modules.cmd.' + $token + '.tmp')
+$launcherBackup = Join-Path $Deploy ('.WinDev.exe.' + $token + '.bak')
+$configBackup = Join-Path $Deploy ('.WinDev-Modules.cmd.' + $token + '.bak')
+$launcherExisted = Test-Path -LiteralPath $launcherDestination -PathType Leaf
+$configExisted = Test-Path -LiteralPath $ModuleConfig -PathType Leaf
+$launcherPublished = $false
+$configPublished = $false
+
+try {
+    # Prepare both new artifacts before publishing either one.
+    Copy-Item -LiteralPath $LauncherSource -Destination $launcherTemp
+    $encoding = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllText($configTemp, $configContent, $encoding)
+
+    if ($launcherExisted) { Copy-Item -LiteralPath $launcherDestination -Destination $launcherBackup }
+    if ($configExisted) { Copy-Item -LiteralPath $ModuleConfig -Destination $configBackup }
+
+    Move-Item -LiteralPath $launcherTemp -Destination $launcherDestination -Force
+    $launcherPublished = $true
+
+    Move-Item -LiteralPath $configTemp -Destination $ModuleConfig -Force
+    $configPublished = $true
+}
+catch {
+    $publishError = $_
+    # Restore the previous state of both deployment artifacts on any publication failure.
+    if ($configPublished -or (Test-Path -LiteralPath $ModuleConfig -PathType Leaf)) {
+        if ($configExisted -and (Test-Path -LiteralPath $configBackup -PathType Leaf)) {
+            Copy-Item -LiteralPath $configBackup -Destination $ModuleConfig -Force
+        }
+        elseif (-not $configExisted) {
+            Remove-Item -LiteralPath $ModuleConfig -Force -ErrorAction SilentlyContinue
+        }
+    }
+    if ($launcherPublished -or (Test-Path -LiteralPath $launcherDestination -PathType Leaf)) {
+        if ($launcherExisted -and (Test-Path -LiteralPath $launcherBackup -PathType Leaf)) {
+            Copy-Item -LiteralPath $launcherBackup -Destination $launcherDestination -Force
+        }
+        elseif (-not $launcherExisted) {
+            Remove-Item -LiteralPath $launcherDestination -Force -ErrorAction SilentlyContinue
+        }
+    }
+    throw $publishError
+}
+finally {
+    foreach ($temporaryPath in @($launcherTemp, $configTemp, $launcherBackup, $configBackup)) {
+        Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $deployExisted -and (Test-Path -LiteralPath $Deploy -PathType Container)) {
+        $remaining = @(Get-ChildItem -LiteralPath $Deploy -Force -ErrorAction SilentlyContinue)
+        if ($remaining.Count -eq 0) {
+            Remove-Item -LiteralPath $Deploy -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
 
 Write-Host "`nPath-based WinDev deployment updated successfully!" -ForegroundColor Green
 Write-Host "Location     : $Deploy"
-Write-Host "Launcher     : $(Join-Path $Deploy 'WinDev.exe')"
+Write-Host "Launcher     : $launcherDestination"
 Write-Host "Module config: $ModuleConfig"
 Write-Host 'All five modules are lifecycle-validated and referenced directly from staging.'
 Write-Host 'Invalid newest builds are skipped in favour of the newest older valid build.'
