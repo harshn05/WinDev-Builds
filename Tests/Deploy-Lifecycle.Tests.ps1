@@ -19,7 +19,36 @@ $Required = @{
 }
 $Modules = @('WinDev-Base','WinDev-MSYS2','WinDev-Python','WinDev-ToolChains','WinDev-DotNet')
 
-function New-TestBuild([string]$Root, [string]$Module, [string]$BuildId, [string]$Status='completed', [string]$ManifestBuildId=$BuildId, [string]$MarkerBuildId=$BuildId, [string]$HistoryBuildId=$BuildId, [string]$BadPath=$null) {
+function Get-TestBuildId([string]$Module, [int]$Sequence=1) {
+    switch ($Module) {
+        { $_ -in @('WinDev-Base','WinDev-Python','WinDev-ToolChains') } {
+            return ('20261202-120000-{0:D6}' -f $Sequence)
+        }
+        'WinDev-MSYS2' {
+            if ($Sequence -eq 1) { return '20261202-120000' }
+            return ('20261202-120000-{0:D2}' -f $Sequence)
+        }
+        'WinDev-DotNet' {
+            if ($Sequence -eq 1) { return '20261202-120000' }
+            return ('20261202-120000-{0}' -f $Sequence)
+        }
+        default { throw "Unknown test module: $Module" }
+    }
+}
+
+function New-TestBuild([string]$Root, [string]$Module, [string]$BuildId=$null, [string]$Status='completed', [string]$ManifestBuildId=$null, [string]$MarkerBuildId=$null, [string]$HistoryBuildId=$null, [string]$BadPath=$null) {
+    if ([string]::IsNullOrWhiteSpace($BuildId)) { $BuildId = Get-TestBuildId $Module 1 }
+    if ([string]::IsNullOrWhiteSpace($ManifestBuildId)) {
+        $ManifestBuildId = $BuildId
+    }
+
+    if ([string]::IsNullOrWhiteSpace($MarkerBuildId)) {
+        $MarkerBuildId = $BuildId
+    }
+
+    if ([string]::IsNullOrWhiteSpace($HistoryBuildId)) {
+        $HistoryBuildId = $BuildId
+    }
     $stageName = "$Module-$BuildId"
     $stage = Join-Path (Join-Path (Join-Path $Root 'Build-Output') 'Staging') $stageName
     $moduleRoot = Join-Path $stage $Module
@@ -51,7 +80,7 @@ function New-DeploymentFixture([string]$Root, [bool]$WithDeployment=$false) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root 'Build-Output\Staging') | Out-Null
     New-Item -ItemType Directory -Force -Path (Join-Path $Root 'WinDevLauncherBuilder') | Out-Null
     Set-Content -LiteralPath (Join-Path $Root 'WinDevLauncherBuilder\WinDev.exe') -Value 'test-launcher'
-    foreach ($module in $Modules) { New-TestBuild $Root $module '20261202-120000-000001' | Out-Null }
+    foreach ($module in $Modules) { New-TestBuild $Root $module (Get-TestBuildId $module 1) | Out-Null }
     if ($WithDeployment) {
         New-Item -ItemType Directory -Force -Path (Join-Path $Root 'WinDev') | Out-Null
         Set-Content -LiteralPath (Join-Path $Root 'WinDev\WinDev.exe') -Value 'old-launcher'
@@ -77,9 +106,15 @@ try {
 
     # Helper selection and fallback.
     New-DeploymentFixture $root $false
-    New-TestBuild $root 'WinDev-Base' '20261202-120000-000002' 'failed' | Out-Null
+    $baseCandidatePath = Join-Path (Join-Path (Join-Path $root 'Build-Output') 'Staging') ('WinDev-Base-' + (Get-TestBuildId 'WinDev-Base' 1))
+    $baseCandidate = Get-Item -LiteralPath $baseCandidatePath
+    $baseValidation = Test-WinDevBuildCandidate -Directory $baseCandidate -Module 'WinDev-Base' -OutputRoot (Join-Path $root 'Build-Output') -RequiredRelativePaths $Required['WinDev-Base']
+    Assert-True $baseValidation.IsValid ('A complete Base fixture with the real six-digit microsecond ID must validate. Reason: ' + $baseValidation.Reason)
+    $baseFirst = Get-TestBuildId 'WinDev-Base' 1
+    $baseSecond = Get-TestBuildId 'WinDev-Base' 2
+    New-TestBuild $root 'WinDev-Base' $baseSecond 'failed' | Out-Null
     $selected = Get-LatestValidWinDevBuild -OutputRoot (Join-Path $root 'Build-Output') -Module 'WinDev-Base'
-    Assert-True ($selected.BuildId -eq '20261202-120000-000001') 'Invalid newest candidate must fall back to older valid build.'
+    Assert-True ($selected.BuildId -eq $baseFirst) 'Invalid newest candidate must fall back to older valid build.'
 
     # Actual Deploy.PS1 succeeds with all five complete fixtures.
     Invoke-TestDeployment $root
@@ -88,20 +123,27 @@ try {
     foreach ($module in $Modules) { Assert-True ($config.Contains($module)) "Module config must include $module." }
 
     # Each invalid module must prevent any deployment mutation.
+    $msysId = Get-TestBuildId 'WinDev-MSYS2' 1
+    $pythonId = Get-TestBuildId 'WinDev-Python' 1
+    $toolchainsId = Get-TestBuildId 'WinDev-ToolChains' 1
+    $dotnetId = Get-TestBuildId 'WinDev-DotNet' 1
+    $baseId = Get-TestBuildId 'WinDev-Base' 1
     $invalidCases = @(
-        @{Name='missing marker'; Mutate={ param($r) Remove-Item -LiteralPath (Join-Path $r 'Build-Output\Staging\WinDev-Base-20261202-120000-000001\Build-Status.json') -Force }},
-        @{Name='failed status'; Mutate={ param($r) $p=Join-Path $r 'Build-Output\Staging\WinDev-MSYS2-20261202-120000-000001\Build-Status.json'; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.status='failed'; Write-TestJson $p $j }},
-        @{Name='building status'; Mutate={ param($r) $p=Join-Path $r 'Build-Output\Staging\WinDev-Python-20261202-120000-000001\Build-Status.json'; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.status='building'; Write-TestJson $p $j }},
-        @{Name='mismatched manifest ID'; Mutate={ param($r) $p=Join-Path $r 'Build-Output\Staging\WinDev-ToolChains-20261202-120000-000001\WinDev-ToolChains\Build-Manifest.json'; Write-TestJson $p @{schema_version=1;module='WinDev-ToolChains';build_id='wrong-id';build_status='completed'} }},
-        @{Name='unsafe status path'; Mutate={ param($r) $p=Join-Path $r 'Build-Output\Staging\WinDev-DotNet-20261202-120000-000001\Build-Status.json'; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.module_path='..\outside'; Write-TestJson $p $j }},
-        @{Name='missing runtime file'; Mutate={ param($r) Remove-Item -LiteralPath (Join-Path $r 'Build-Output\Staging\WinDev-MSYS2-20261202-120000-000001\WinDev-MSYS2\usr\bin\bash.exe') -Force }}
+        @{Name='missing marker'; Mutate={ param($r,$id) Remove-Item -LiteralPath (Join-Path $r "Build-Output\Staging\WinDev-Base-$id\Build-Status.json") -Force }},
+        @{Name='failed status'; Mutate={ param($r,$id) $p=Join-Path $r "Build-Output\Staging\WinDev-MSYS2-$id\Build-Status.json"; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.status='failed'; Write-TestJson $p $j }},
+        @{Name='building status'; Mutate={ param($r,$id) $p=Join-Path $r "Build-Output\Staging\WinDev-Python-$id\Build-Status.json"; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.status='building'; Write-TestJson $p $j }},
+        @{Name='mismatched manifest ID'; Mutate={ param($r,$id) $p=Join-Path $r "Build-Output\Staging\WinDev-ToolChains-$id\WinDev-ToolChains\Build-Manifest.json"; Write-TestJson $p @{schema_version=1;module='WinDev-ToolChains';build_id='wrong-id';build_status='completed'} }},
+        @{Name='unsafe status path'; Mutate={ param($r,$id) $p=Join-Path $r "Build-Output\Staging\WinDev-DotNet-$id\Build-Status.json"; $j=Get-Content $p -Raw|ConvertFrom-Json; $j.module_path='..\outside'; Write-TestJson $p $j }},
+        @{Name='missing runtime file'; Mutate={ param($r,$id) Remove-Item -LiteralPath (Join-Path $r "Build-Output\Staging\WinDev-MSYS2-$id\WinDev-MSYS2\usr\bin\bash.exe") -Force }}
     )
-    foreach ($case in $invalidCases) {
+    $caseIds = @($baseId,$msysId,$pythonId,$toolchainsId,$dotnetId,$msysId)
+    for ($i=0; $i -lt $invalidCases.Count; $i++) {
+        $case = $invalidCases[$i]
         $caseRoot = Join-Path $root ([guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Force -Path $caseRoot | Out-Null
         New-DeploymentFixture $caseRoot $true
         $mutator = $case.Mutate
-        & $mutator $caseRoot
+        & $mutator $caseRoot $caseIds[$i]
         $before = Get-DeploymentSnapshot $caseRoot
         Assert-Throws { Invoke-TestDeployment $caseRoot } "Deployment must reject $($case.Name)."
         $after = Get-DeploymentSnapshot $caseRoot

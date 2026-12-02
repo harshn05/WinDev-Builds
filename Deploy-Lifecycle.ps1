@@ -16,6 +16,78 @@ function Read-WinDevJson {
     }
 }
 
+function Test-WinDevBuildId {
+    param(
+        [AllowNull()][string]$BuildId,
+        [Parameter(Mandatory = $true)][string]$Module
+    )
+    if ([string]::IsNullOrWhiteSpace($BuildId)) { return $false }
+
+    # Use explicit branches rather than a switch scriptblock clause. This keeps
+    # the module-specific validation unambiguous in Windows PowerShell 5.1.
+    if ($Module -in @('WinDev-Base','WinDev-Python','WinDev-ToolChains')) {
+        return ($BuildId -cmatch '^[0-9]{8}-[0-9]{6}-[0-9]{6}$')
+    }
+    elseif ($Module -ceq 'WinDev-MSYS2') {
+        return ($BuildId -cmatch '^[0-9]{8}-[0-9]{6}(?:-[0-9]{2})?$')
+    }
+    elseif ($Module -ceq 'WinDev-DotNet') {
+        return ($BuildId -cmatch '^[0-9]{8}-[0-9]{6}(?:-[0-9]+)?$')
+    }
+    return $false
+}
+
+function Get-WinDevBuildIdSortValues {
+    param(
+        [Parameter(Mandatory = $true)][string]$BuildId,
+        [Parameter(Mandatory = $true)][string]$Module
+    )
+    if (-not (Test-WinDevBuildId -BuildId $BuildId -Module $Module)) {
+        throw "Invalid build_id '$BuildId' for module '$Module'."
+    }
+
+    $base = $BuildId.Substring(0, 15)
+    $timestamp = [DateTime]::ParseExact(
+        $base,
+        'yyyyMMdd-HHmmss',
+        [Globalization.CultureInfo]::InvariantCulture,
+        [Globalization.DateTimeStyles]::AssumeUniversal
+    )
+    $fraction = [long]0
+    $collision = [long]0
+    if ($BuildId.Length -gt 15) {
+        $suffix = $BuildId.Substring(16)
+        if ($Module -in @('WinDev-Base','WinDev-Python','WinDev-ToolChains')) {
+            $fraction = [long]$suffix
+        }
+        else {
+            $collision = [long]$suffix
+        }
+    }
+
+    return [pscustomobject]@{
+        TimestampTicks = $timestamp.Ticks
+        Fraction = $fraction
+        Collision = $collision
+    }
+}
+
+function Test-WinDevUtcTimestamp {
+    param([AllowNull()][string]$Value)
+    if ([string]::IsNullOrWhiteSpace($Value)) { return $false }
+    if ($Value -cnotmatch '^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$') { return $false }
+    try {
+        $parsed = [DateTime]::ParseExact(
+            $Value,
+            "yyyy-MM-dd'T'HH:mm:ss'Z'",
+            [Globalization.CultureInfo]::InvariantCulture,
+            ([Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal)
+        )
+        return ($parsed.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", [Globalization.CultureInfo]::InvariantCulture) -ceq $Value)
+    }
+    catch { return $false }
+}
+
 function Test-WinDevRelativePath {
     param(
         [AllowNull()][string]$Actual,
@@ -23,8 +95,10 @@ function Test-WinDevRelativePath {
     )
     if ([string]::IsNullOrWhiteSpace($Actual)) { return $false }
     if ([System.IO.Path]::IsPathRooted($Actual)) { return $false }
-    $normalized = $Actual.Replace('/', '\').TrimStart('.\')
-    if ($normalized -match '(^|\\)\.\.(\\|$)') { return $false }
+    if ($Actual.StartsWith('/') -or $Actual.StartsWith('\')) { return $false }
+    if ($Actual.Contains(':') -or $Actual.Contains([char]0)) { return $false }
+    if ($Actual -match '(^|[\\/])\.{1,2}([\\/]|$)' -or $Actual -match '[\\/]{2,}') { return $false }
+    $normalized = $Actual.Replace('/', '\')
     return [string]::Equals($normalized, $Expected.Replace('/', '\'), [StringComparison]::OrdinalIgnoreCase)
 }
 
@@ -47,24 +121,37 @@ function Test-WinDevBuildCandidate {
         $history = Read-WinDevJson -Path $historyPath
         $manifest = Read-WinDevJson -Path $manifestPath
 
-        $buildId = $marker.build_id
-        if ([string]::IsNullOrWhiteSpace([string]$buildId)) { throw 'Build status has no build_id.' }
-        if ($Directory.Name -cne ($Module + '-' + [string]$buildId)) { throw 'Staging directory name does not match module/build_id.' }
+        $buildId = [string]$marker.build_id
+        if (-not (Test-WinDevBuildId -BuildId $buildId -Module $Module)) { throw "Build status build_id is invalid for $Module." }
+        if ($Directory.Name -cne ($Module + '-' + $buildId)) { throw 'Staging directory name does not match module/build_id.' }
 
         foreach ($record in @($marker, $history)) {
-            if ([int]$record.schema_version -ne $script:WinDevLifecycleSchemaVersion) { throw 'Unsupported or missing status schema_version.' }
+            if ($null -eq $record -or [int]$record.schema_version -ne $script:WinDevLifecycleSchemaVersion) { throw 'Unsupported or missing status schema_version.' }
             if ([string]$record.module -cne $Module) { throw 'Build status module identity mismatch.' }
-            if ([string]$record.build_id -cne [string]$buildId) { throw 'Build status build_id mismatch.' }
+            if ([string]$record.build_id -cne $buildId) { throw 'Build status build_id mismatch.' }
             if ([string]$record.status -cne 'completed') { throw "Build status is '$($record.status)', not completed." }
-            if ([string]$record.validation.status -cne 'passed') { throw 'Build validation has not passed.' }
+            if ($null -eq $record.validation -or [string]$record.validation.status -cne 'passed') { throw 'Build validation has not passed.' }
+            if (-not (Test-WinDevUtcTimestamp ([string]$record.started_at_utc))) { throw 'Build status started_at_utc is missing or invalid.' }
+            if (-not (Test-WinDevUtcTimestamp ([string]$record.updated_at_utc))) { throw 'Build status updated_at_utc is missing or invalid.' }
+            if (-not (Test-WinDevUtcTimestamp ([string]$record.completed_at_utc))) { throw 'Build status completed_at_utc is missing or invalid.' }
+
+            $started = [DateTime]::ParseExact([string]$record.started_at_utc,"yyyy-MM-dd'T'HH:mm:ss'Z'",[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+            $updated = [DateTime]::ParseExact([string]$record.updated_at_utc,"yyyy-MM-dd'T'HH:mm:ss'Z'",[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+            $completed = [DateTime]::ParseExact([string]$record.completed_at_utc,"yyyy-MM-dd'T'HH:mm:ss'Z'",[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::AssumeUniversal)
+            if ($updated -lt $started -or $completed -lt $started -or $completed -gt $updated) { throw 'Build status timestamps are not chronologically consistent.' }
+
             if (-not (Test-WinDevRelativePath -Actual ([string]$record.staging_path) -Expected ('Staging/' + $Directory.Name))) { throw 'Build status staging_path mismatch or unsafe path.' }
             if (-not (Test-WinDevRelativePath -Actual ([string]$record.module_path) -Expected ('Staging/' + $Directory.Name + '/' + $Module))) { throw 'Build status module_path mismatch or unsafe path.' }
             if (-not (Test-WinDevRelativePath -Actual ([string]$record.manifest_path) -Expected ('Staging/' + $Directory.Name + '/' + $Module + '/Build-Manifest.json'))) { throw 'Build status manifest_path mismatch or unsafe path.' }
         }
 
-        if ([int]$manifest.schema_version -ne $script:WinDevLifecycleSchemaVersion) { throw 'Unsupported or missing manifest schema_version.' }
+        if ([string]$marker.started_at_utc -cne [string]$history.started_at_utc) {
+            throw 'Staging status marker and build history started_at_utc do not match.'
+        }
+
+        if ($null -eq $manifest -or [int]$manifest.schema_version -ne $script:WinDevLifecycleSchemaVersion) { throw 'Unsupported or missing manifest schema_version.' }
         if ([string]$manifest.module -cne $Module) { throw 'Manifest module identity mismatch.' }
-        if ([string]$manifest.build_id -cne [string]$buildId) { throw 'Manifest build_id mismatch.' }
+        if ([string]$manifest.build_id -cne $buildId) { throw 'Manifest build_id mismatch.' }
         if ([string]$manifest.build_status -cne 'completed') { throw 'Manifest is not marked completed.' }
 
         foreach ($relative in $RequiredRelativePaths) {
@@ -82,12 +169,16 @@ function Test-WinDevBuildCandidate {
             if (-not $clFound) { throw 'MSVC x64 cl.exe is missing.' }
         }
 
+        $sort = Get-WinDevBuildIdSortValues -BuildId $buildId -Module $Module
         return [pscustomobject]@{
             IsValid = $true
             Module = $Module
-            BuildId = [string]$buildId
+            BuildId = $buildId
             Directory = $Directory.FullName
             ModulePath = (Resolve-Path -LiteralPath $moduleRoot).Path.TrimEnd('\')
+            TimestampTicks = $sort.TimestampTicks
+            Fraction = $sort.Fraction
+            Collision = $sort.Collision
             Reason = $null
         }
     }
@@ -98,6 +189,9 @@ function Test-WinDevBuildCandidate {
             BuildId = $null
             Directory = $Directory.FullName
             ModulePath = $null
+            TimestampTicks = [long]0
+            Fraction = [long]0
+            Collision = [long]0
             Reason = $_.Exception.Message
         }
     }
@@ -114,8 +208,7 @@ function Get-WinDevBuildCandidates {
         throw "Staging directory not found: $staging"
     }
 
-    $candidates = @(Get-ChildItem -LiteralPath $staging -Directory -Filter ($Module + '-*') |
-        Sort-Object Name -Descending)
+    $candidates = @(Get-ChildItem -LiteralPath $staging -Directory -Filter ($Module + '-*'))
     $valid = @()
     $rejected = @()
     foreach ($candidate in $candidates) {
@@ -127,7 +220,7 @@ function Get-WinDevBuildCandidates {
         $detail = if ($rejected.Count) { $rejected -join "`n  " } else { 'No matching staging directories found.' }
         throw "No valid completed staging build found for $Module.`n  $detail"
     }
-    return $valid
+    return @($valid | Sort-Object -Property TimestampTicks,Fraction,Collision -Descending)
 }
 
 function Get-LatestValidWinDevBuild {
