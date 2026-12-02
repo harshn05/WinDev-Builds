@@ -5,8 +5,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def write_manifest(module_root: Path, build_id: str, release, download_status: str, packages: list[str], pip_version: str) -> Path:
+def write_manifest(module_root: Path, build_id: str, release, download_status: str,
+                   packages: list[str], pip_version: str) -> Path:
     data = {
+        "schema_version": 1,
+        "module": "WinDev-Python",
         "product": "WinDev-Python",
         "build_id": build_id,
         "build_status": "completed",
@@ -29,5 +32,7 @@ def write_manifest(module_root: Path, build_id: str, release, download_status: s
         "builder": "Python standard library",
     }
     path = module_root / "Build-Manifest.json"
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary.replace(path)
     return path

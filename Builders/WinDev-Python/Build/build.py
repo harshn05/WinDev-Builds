@@ -4,8 +4,6 @@ import argparse
 import sys
 from pathlib import Path
 
-# Make the builder package importable regardless of the caller's working directory
-# or how the repository was launched (Build.cmd, direct Python, or IDE).
 BUILD_DIR = Path(__file__).resolve().parent
 if str(BUILD_DIR) not in sys.path:
     sys.path.insert(0, str(BUILD_DIR))
@@ -18,7 +16,7 @@ def main() -> int:
         prog="WinDev-Python Builder",
         description="Discover, download, install and validate the WinPython runtime.",
     )
-    parser.add_argument("action", nargs="?", choices=("build", "plan", "validate"), default="build")
+    parser.add_argument("action", nargs="?", choices=("build", "plan", "validate", "clean"), default="build")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--keep-work", action="store_true", help="Keep extracted build work files")
