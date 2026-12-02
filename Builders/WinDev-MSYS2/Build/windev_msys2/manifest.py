@@ -15,6 +15,8 @@ def write_manifest(
     build_settings: dict | None = None,
 ) -> Path:
     manifest = {
+        "schema_version": 1,
+        "module": "WinDev-MSYS2",
         "product": "WinDev-MSYS2",
         "build_id": build_id,
         "build_status": "completed",
@@ -27,5 +29,7 @@ def write_manifest(
         "builder": "Python standard library",
     }
     path = output_root / "Build-Manifest.json"
-    path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    temporary.replace(path)
     return path
