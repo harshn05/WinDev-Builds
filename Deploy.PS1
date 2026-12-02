@@ -6,6 +6,95 @@ $Deploy = Join-Path $RepoRoot 'WinDev'
 $ModuleConfig = Join-Path $Deploy 'WinDev-Modules.cmd'
 
 . (Join-Path $PSScriptRoot 'Deploy-Lifecycle.ps1')
+# Publication helper is embedded below so isolated test fixtures remain self-contained.
+# Best-effort transactional publication of the two deployment artifacts.
+# A filesystem cannot atomically replace two independent files as one operation.
+# This helper publishes them in order and restores the previous state on failure.
+function Invoke-WinDevDeploymentPublication {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory=$true)][string]$LauncherSource,
+        [Parameter(Mandatory=$true)][string]$LauncherDestination,
+        [Parameter(Mandatory=$true)][string]$ConfigContent,
+        [Parameter(Mandatory=$true)][string]$ConfigDestination,
+        [scriptblock]$MoveOperation = { param($Source,$Destination) Microsoft.PowerShell.Management\Move-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop },
+        [scriptblock]$CopyOperation = { param($Source,$Destination) Microsoft.PowerShell.Management\Copy-Item -LiteralPath $Source -Destination $Destination -Force -ErrorAction Stop },
+        [scriptblock]$RemoveOperation = { param($Path) Microsoft.PowerShell.Management\Remove-Item -LiteralPath $Path -Force -ErrorAction Stop }
+    )
+
+    foreach ($target in @(@{Path=$LauncherDestination;Label='launcher'},@{Path=$ConfigDestination;Label='module configuration'})) {
+        if (Test-Path -LiteralPath $target.Path) {
+            $item = Get-Item -LiteralPath $target.Path -Force
+            if ($item.PSIsContainer) { throw "Deployment $($target.Label) destination is a directory, not a file: $($target.Path)" }
+        }
+    }
+    if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) { throw "Launcher source not found: $LauncherSource" }
+
+    $deployDirectory = Split-Path -Parent $LauncherDestination
+    $configDirectory = Split-Path -Parent $ConfigDestination
+    if (-not (Test-Path -LiteralPath $deployDirectory -PathType Container)) { New-Item -ItemType Directory -Force -Path $deployDirectory | Out-Null }
+    if (-not (Test-Path -LiteralPath $configDirectory -PathType Container)) { New-Item -ItemType Directory -Force -Path $configDirectory | Out-Null }
+
+    $token = [guid]::NewGuid().ToString('N')
+    $launcherTemp = Join-Path $deployDirectory ('.WinDev.exe.' + $token + '.tmp')
+    $configTemp = Join-Path $configDirectory ('.WinDev-Modules.cmd.' + $token + '.tmp')
+    $launcherBackup = Join-Path $deployDirectory ('.WinDev.exe.' + $token + '.bak')
+    $configBackup = Join-Path $configDirectory ('.WinDev-Modules.cmd.' + $token + '.bak')
+    $launcherExisted = Test-Path -LiteralPath $LauncherDestination -PathType Leaf
+    $configExisted = Test-Path -LiteralPath $ConfigDestination -PathType Leaf
+    $rollbackErrors = New-Object System.Collections.Generic.List[string]
+    $publishedLauncher = $false
+    $publishedConfig = $false
+    $success = $false
+
+    try {
+        & $CopyOperation $LauncherSource $launcherTemp
+        $utf8 = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText($configTemp,$ConfigContent,$utf8)
+        if ($launcherExisted) { & $CopyOperation $LauncherDestination $launcherBackup }
+        if ($configExisted) { & $CopyOperation $ConfigDestination $configBackup }
+
+        & $MoveOperation $launcherTemp $LauncherDestination
+        $publishedLauncher = $true
+        & $MoveOperation $configTemp $ConfigDestination
+        $publishedConfig = $true
+        $success = $true
+    }
+    catch {
+        $publicationError = $_
+        if ($configExisted -and (Test-Path -LiteralPath $configBackup -PathType Leaf)) {
+            try { & $CopyOperation $configBackup $ConfigDestination } catch { $rollbackErrors.Add("Config restore failed: $($_.Exception.Message)") }
+        }
+        elseif (-not $configExisted -and (Test-Path -LiteralPath $ConfigDestination -PathType Leaf)) {
+            try { & $RemoveOperation $ConfigDestination } catch { $rollbackErrors.Add("New config removal failed: $($_.Exception.Message)") }
+        }
+        if ($launcherExisted -and (Test-Path -LiteralPath $launcherBackup -PathType Leaf)) {
+            try { & $CopyOperation $launcherBackup $LauncherDestination } catch { $rollbackErrors.Add("Launcher restore failed: $($_.Exception.Message)") }
+        }
+        elseif (-not $launcherExisted -and (Test-Path -LiteralPath $LauncherDestination -PathType Leaf)) {
+            try { & $RemoveOperation $LauncherDestination } catch { $rollbackErrors.Add("New launcher removal failed: $($_.Exception.Message)") }
+        }
+        if ($rollbackErrors.Count -gt 0) {
+            $backupInfo = @()
+            if (Test-Path -LiteralPath $launcherBackup -PathType Leaf) { $backupInfo += $launcherBackup }
+            if (Test-Path -LiteralPath $configBackup -PathType Leaf) { $backupInfo += $configBackup }
+            throw ("Deployment publication failed: {0}`nRollback was incomplete: {1}`nRecovery backups were retained: {2}" -f $publicationError.Exception.Message,($rollbackErrors -join '; '),($backupInfo -join '; '))
+        }
+        throw $publicationError
+    }
+    finally {
+        foreach ($temporary in @($launcherTemp,$configTemp)) {
+            if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue }
+        }
+        # Backups are disposable only after success or a fully successful rollback.
+        if ($success -or $rollbackErrors.Count -eq 0) {
+            foreach ($backup in @($launcherBackup,$configBackup)) {
+                if (Test-Path -LiteralPath $backup) { Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue }
+            }
+        }
+    }
+}
+
 
 function New-ModuleConfigContent(
     [string]$Base,
@@ -31,14 +120,6 @@ function New-ModuleConfigContent(
         ('set "WINDEV_MODULE_DOTNET_DIR={0}"' -f $DotNet)
     )
     return (($lines -join "`r`n") + "`r`n")
-}
-
-function Assert-DeploymentTarget([string]$Path, [string]$Label) {
-    if (Test-Path -LiteralPath $Path) {
-        $item = Get-Item -LiteralPath $Path -Force
-        if (-not $item.PSIsContainer) { return }
-        throw "Deployment $Label destination is a directory, not a file: $Path"
-    }
 }
 
 if (-not (Test-Path -LiteralPath $OutputRoot -PathType Container)) {
@@ -73,80 +154,17 @@ $MSYS2 = $MSYS2Build.ModulePath
 $Python = $PythonBuild.ModulePath
 $ToolChains = $ToolChainsBuild.ModulePath
 $DotNet = $DotNetBuild.ModulePath
-
 $configContent = New-ModuleConfigContent -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains -DotNet $DotNet
 
-# Preflight both destinations before creating temporary files or replacing either artifact.
-$launcherDestination = Join-Path $Deploy 'WinDev.exe'
-Assert-DeploymentTarget -Path $launcherDestination -Label 'launcher'
-Assert-DeploymentTarget -Path $ModuleConfig -Label 'module configuration'
-
-$deployExisted = Test-Path -LiteralPath $Deploy -PathType Container
-if (-not $deployExisted) {
-    New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
-}
-
-$token = [guid]::NewGuid().ToString('N')
-$launcherTemp = Join-Path $Deploy ('.WinDev.exe.' + $token + '.tmp')
-$configTemp = Join-Path $Deploy ('.WinDev-Modules.cmd.' + $token + '.tmp')
-$launcherBackup = Join-Path $Deploy ('.WinDev.exe.' + $token + '.bak')
-$configBackup = Join-Path $Deploy ('.WinDev-Modules.cmd.' + $token + '.bak')
-$launcherExisted = Test-Path -LiteralPath $launcherDestination -PathType Leaf
-$configExisted = Test-Path -LiteralPath $ModuleConfig -PathType Leaf
-$launcherPublished = $false
-$configPublished = $false
-
-try {
-    # Prepare both new artifacts before publishing either one.
-    Copy-Item -LiteralPath $LauncherSource -Destination $launcherTemp
-    $encoding = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($configTemp, $configContent, $encoding)
-
-    if ($launcherExisted) { Copy-Item -LiteralPath $launcherDestination -Destination $launcherBackup }
-    if ($configExisted) { Copy-Item -LiteralPath $ModuleConfig -Destination $configBackup }
-
-    Move-Item -LiteralPath $launcherTemp -Destination $launcherDestination -Force
-    $launcherPublished = $true
-
-    Move-Item -LiteralPath $configTemp -Destination $ModuleConfig -Force
-    $configPublished = $true
-}
-catch {
-    $publishError = $_
-    # Restore the previous state of both deployment artifacts on any publication failure.
-    if ($configPublished -or (Test-Path -LiteralPath $ModuleConfig -PathType Leaf)) {
-        if ($configExisted -and (Test-Path -LiteralPath $configBackup -PathType Leaf)) {
-            Copy-Item -LiteralPath $configBackup -Destination $ModuleConfig -Force
-        }
-        elseif (-not $configExisted) {
-            Remove-Item -LiteralPath $ModuleConfig -Force -ErrorAction SilentlyContinue
-        }
-    }
-    if ($launcherPublished -or (Test-Path -LiteralPath $launcherDestination -PathType Leaf)) {
-        if ($launcherExisted -and (Test-Path -LiteralPath $launcherBackup -PathType Leaf)) {
-            Copy-Item -LiteralPath $launcherBackup -Destination $launcherDestination -Force
-        }
-        elseif (-not $launcherExisted) {
-            Remove-Item -LiteralPath $launcherDestination -Force -ErrorAction SilentlyContinue
-        }
-    }
-    throw $publishError
-}
-finally {
-    foreach ($temporaryPath in @($launcherTemp, $configTemp, $launcherBackup, $configBackup)) {
-        Remove-Item -LiteralPath $temporaryPath -Force -ErrorAction SilentlyContinue
-    }
-    if (-not $deployExisted -and (Test-Path -LiteralPath $Deploy -PathType Container)) {
-        $remaining = @(Get-ChildItem -LiteralPath $Deploy -Force -ErrorAction SilentlyContinue)
-        if ($remaining.Count -eq 0) {
-            Remove-Item -LiteralPath $Deploy -Force -ErrorAction SilentlyContinue
-        }
-    }
-}
+Invoke-WinDevDeploymentPublication `
+    -LauncherSource $LauncherSource `
+    -LauncherDestination (Join-Path $Deploy 'WinDev.exe') `
+    -ConfigContent $configContent `
+    -ConfigDestination $ModuleConfig
 
 Write-Host "`nPath-based WinDev deployment updated successfully!" -ForegroundColor Green
 Write-Host "Location     : $Deploy"
-Write-Host "Launcher     : $launcherDestination"
+Write-Host "Launcher     : $(Join-Path $Deploy 'WinDev.exe')"
 Write-Host "Module config: $ModuleConfig"
 Write-Host 'All five modules are lifecycle-validated and referenced directly from staging.'
 Write-Host 'Invalid newest builds are skipped in favour of the newest older valid build.'
