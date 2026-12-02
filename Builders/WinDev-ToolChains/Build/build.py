@@ -16,15 +16,10 @@ def main() -> int:
         prog="WinDev-ToolChains Builder",
         description="Build and validate the portable Clang, MinGW-w64 and MSVC toolchains.",
     )
-    parser.add_argument(
-        "action",
-        nargs="?",
-        choices=("build", "plan", "validate"),
-        default="build",
-    )
+    parser.add_argument("action", nargs="?", choices=("build", "plan", "validate", "clean"), default="build")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--output-root", type=Path)
-    parser.add_argument("--module-dir", type=Path, help="Module directory to validate")
+    parser.add_argument("--module-dir", type=Path, help="Explicit module directory to validate")
     parser.add_argument("--keep-work", action="store_true", help="Keep temporary extraction files")
     parser.add_argument("--vs", choices=("2019", "2022", "2026", "latest"), help="Visual Studio channel for portable MSVC")
     parser.add_argument("--msvc-version", help="Explicit MSVC toolset version, e.g. 14.52")
@@ -38,7 +33,6 @@ def main() -> int:
         ),
     )
     args = parser.parse_args()
-
     try:
         return run(args)
     except KeyboardInterrupt:

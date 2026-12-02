@@ -14,8 +14,12 @@ def write_manifest(
     accept_msvc_license: bool = False,
 ) -> Path:
     manifest = {
+        "schema_version": 1,
         "module": "WinDev-ToolChains",
+        "product": "WinDev-ToolChains",
         "build_id": build_id,
+        "build_status": "completed",
+        "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "sources": sources,
         "validation": validation,
@@ -30,9 +34,10 @@ def write_manifest(
             "upstream_accept_license_flag_passed": bool(accept_msvc_license),
             "builder_auto_accepts_by_default": False,
         },
+        "builder": "Python standard library",
     }
     destination = module / "Build-Manifest.json"
     temporary = destination.with_suffix(destination.suffix + ".tmp")
-    temporary.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    temporary.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     temporary.replace(destination)
     return destination
