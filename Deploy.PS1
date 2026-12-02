@@ -1,28 +1,11 @@
 $ErrorActionPreference = 'Stop'
 
 $RepoRoot = $PSScriptRoot
-$Staging = Join-Path $RepoRoot 'Build-Output\Staging'
+$OutputRoot = Join-Path $RepoRoot 'Build-Output'
 $Deploy = Join-Path $RepoRoot 'WinDev'
 $ModuleConfig = Join-Path $Deploy 'WinDev-Modules.cmd'
 
-function Get-LatestBuild([string]$Prefix, [string]$Module) {
-    if (-not (Test-Path -LiteralPath $Staging -PathType Container)) {
-        throw "Staging directory not found: $Staging"
-    }
-
-    $build = Get-ChildItem -LiteralPath $Staging -Directory -Filter "$Prefix-*" |
-        Where-Object {
-            Test-Path -LiteralPath (Join-Path $_.FullName $Module) -PathType Container
-        } |
-        Sort-Object Name -Descending |
-        Select-Object -First 1
-
-    if (-not $build) {
-        throw "No valid staging build found for $Module (prefix $Prefix-*)"
-    }
-
-    return (Resolve-Path -LiteralPath (Join-Path $build.FullName $Module)).Path.TrimEnd('\')
-}
+. (Join-Path $PSScriptRoot 'Deploy-Lifecycle.ps1')
 
 function Write-ModuleConfig(
     [string]$Base,
@@ -31,8 +14,6 @@ function Write-ModuleConfig(
     [string]$ToolChains,
     [string]$DotNet
 ) {
-    # These values are written to a CMD file and later imported with CALL.
-    # Reject characters that could be expanded or interpreted by CMD.
     foreach ($path in @($Base, $MSYS2, $Python, $ToolChains, $DotNet)) {
         if ($path.Contains('%') -or $path.Contains('"') -or $path.Contains('!') -or $path.Contains([char]13) -or $path.Contains([char]10)) {
             throw "Module path contains a CMD-sensitive character (%, !, quote, or newline): $path"
@@ -52,88 +33,53 @@ function Write-ModuleConfig(
 
     $temporary = "$ModuleConfig.tmp"
     $encoding = [System.Text.UTF8Encoding]::new($false)
-    [System.IO.File]::WriteAllText(
-        $temporary,
-        (($lines -join "`r`n") + "`r`n"),
-        $encoding
-    )
+    [System.IO.File]::WriteAllText($temporary, (($lines -join "`r`n") + "`r`n"), $encoding)
     Move-Item -LiteralPath $temporary -Destination $ModuleConfig -Force
 }
 
-if (-not (Test-Path -LiteralPath $Staging -PathType Container)) {
-    throw "Staging directory not found: $Staging"
+if (-not (Test-Path -LiteralPath $OutputRoot -PathType Container)) {
+    throw "Build output directory not found: $OutputRoot"
 }
 
-# The launcher is maintained and built inside WinDevLauncherBuilder.
-# Do not depend on a duplicate executable in the repository root.
 $LauncherSource = Join-Path $RepoRoot 'WinDevLauncherBuilder\WinDev.exe'
 if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) {
     throw "WinDev launcher not found: $LauncherSource. Rebuild it using WinDevLauncherBuilder\build-msvc.cmd."
 }
 
-New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
-
-$Base = Get-LatestBuild 'WinDev-Base' 'WinDev-Base'
-$MSYS2 = Get-LatestBuild 'WinDev-MSYS2' 'WinDev-MSYS2'
-$Python = Get-LatestBuild 'WinDev-Python' 'WinDev-Python'
-$ToolChains = Get-LatestBuild 'WinDev-ToolChains' 'WinDev-ToolChains'
-$DotNet = Get-LatestBuild 'WinDev-DotNet' 'WinDev-DotNet'
-
-# Validate all selected staging modules before updating deployment paths.
-$required = @(
-    @{ Path = (Join-Path $Base '_Toolchains\loadenv_WinPython.cmd'); Label = 'WinDev-Base Python loader' },
-    @{ Path = (Join-Path $Base '_Toolchains\loadenv_DotNet.cmd'); Label = 'WinDev-Base .NET loader' },
-    @{ Path = (Join-Path $Base '_Toolchains\login_MSYS2_UCRT64.bat'); Label = 'WinDev-Base MSYS2 loader' },
-    @{ Path = (Join-Path $Base '_Toolchains\resolve_ToolChains.cmd'); Label = 'WinDev-Base ToolChains resolver' },
-    @{ Path = (Join-Path $MSYS2 'usr\bin\bash.exe'); Label = 'MSYS2 bash.exe' },
-    @{ Path = (Join-Path $Python 'python\python.exe'); Label = 'WinPython interpreter' },
-    @{ Path = (Join-Path $Python 'scripts\env.bat'); Label = 'WinPython environment script' },
-    @{ Path = (Join-Path $ToolChains 'clang\bin\clang.exe'); Label = 'Clang compiler' },
-    @{ Path = (Join-Path $ToolChains 'clang\bin\clang-cl.exe'); Label = 'Clang-CL compiler' },
-    @{ Path = (Join-Path $ToolChains 'clang\lib\libomp.lib'); Label = 'LLVM OpenMP library' },
-    @{ Path = (Join-Path $ToolChains 'mingw64\bin\gcc.exe'); Label = 'MinGW GCC compiler' },
-    @{ Path = (Join-Path $ToolChains 'mingw64\bin\g++.exe'); Label = 'MinGW G++ compiler' },
-    @{ Path = (Join-Path $ToolChains 'mingw64\mingwvars.bat'); Label = 'MinGW environment script' },
-    @{ Path = (Join-Path $ToolChains 'msvc\setup_x64.bat'); Label = 'MSVC setup script' },
-    @{ Path = (Join-Path $ToolChains 'msvc\Windows Kits\10\Include'); Label = 'Windows SDK headers' },
-    @{ Path = (Join-Path $ToolChains 'accept_license_for_msvc.txt'); Label = 'MSVC license-awareness notice' },
-    @{ Path = (Join-Path $ToolChains 'Build-Manifest.json'); Label = 'ToolChains build manifest' },
-    @{ Path = (Join-Path $DotNet 'dotnet.exe'); Label = '.NET SDK executable' },
-    @{ Path = (Join-Path $DotNet 'sdk'); Label = '.NET SDK directory' },
-    @{ Path = (Join-Path $DotNet 'host\fxr'); Label = '.NET host framework resolver' },
-    @{ Path = (Join-Path $DotNet 'NuGet\Packages'); Label = 'Portable NuGet package cache' },
-    @{ Path = (Join-Path $DotNet 'NuGet\PackageInventory.json'); Label = 'NuGet package inventory' },
-    @{ Path = (Join-Path $DotNet 'Build-Manifest.json'); Label = '.NET build manifest' }
+# Every module is fully discovered and validated before WinDev/ is created or touched.
+$BaseBuild = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-Base' -RequiredRelativePaths @(
+    '_Toolchains\loadenv_WinPython.cmd', '_Toolchains\loadenv_DotNet.cmd',
+    '_Toolchains\login_MSYS2_UCRT64.bat', '_Toolchains\resolve_ToolChains.cmd'
 )
-foreach ($item in $required) {
-    if (-not (Test-Path -LiteralPath $item.Path)) {
-        throw "Selected staging build is incomplete. Missing $($item.Label): $($item.Path)"
-    }
-}
+$MSYS2Build = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-MSYS2' -RequiredRelativePaths @('usr\bin\bash.exe')
+$PythonBuild = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-Python' -RequiredRelativePaths @('python\python.exe', 'scripts\env.bat')
+$ToolChainsBuild = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-ToolChains' -RequiredRelativePaths @(
+    'clang\bin\clang.exe', 'clang\bin\clang-cl.exe', 'clang\lib\libomp.lib',
+    'mingw64\bin\gcc.exe', 'mingw64\bin\g++.exe', 'mingw64\mingwvars.bat',
+    'msvc\setup_x64.bat', 'msvc\Windows Kits\10\Include',
+    'accept_license_for_msvc.txt', 'Build-Manifest.json'
+)
+$DotNetBuild = Get-LatestValidWinDevBuild -OutputRoot $OutputRoot -Module 'WinDev-DotNet' -RequiredRelativePaths @(
+    'dotnet.exe', 'sdk', 'host\fxr', 'NuGet\Packages',
+    'NuGet\PackageInventory.json', 'Build-Manifest.json'
+)
 
-$MsvcRoot = Join-Path $ToolChains 'msvc\VC\Tools\MSVC'
-$MsvcCl = $null
-foreach ($versionDir in (Get-ChildItem -LiteralPath $MsvcRoot -Directory | Sort-Object Name -Descending)) {
-    $candidate = Join-Path $versionDir.FullName 'bin\Hostx64\x64\cl.exe'
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-        $MsvcCl = $candidate
-        break
-    }
-}
-if (-not $MsvcCl) {
-    throw "Selected ToolChains build does not contain MSVC x64 cl.exe under VC\Tools\MSVC."
-}
+$Base = $BaseBuild.ModulePath
+$MSYS2 = $MSYS2Build.ModulePath
+$Python = $PythonBuild.ModulePath
+$ToolChains = $ToolChainsBuild.ModulePath
+$DotNet = $DotNetBuild.ModulePath
 
-Write-Host "`nSelected builds:"
-Write-Host "Base      : $Base"
-Write-Host "MSYS2     : $MSYS2"
-Write-Host "Python    : $Python"
-Write-Host "ToolChains: $ToolChains"
-Write-Host "DotNet    : $DotNet"
+Write-Host "`nSelected validated builds (newest valid candidate per module):"
+Write-Host "Base      : $($BaseBuild.BuildId)"
+Write-Host "MSYS2     : $($MSYS2Build.BuildId)"
+Write-Host "Python    : $($PythonBuild.BuildId)"
+Write-Host "ToolChains: $($ToolChainsBuild.BuildId)"
+Write-Host "DotNet    : $($DotNetBuild.BuildId)"
 Write-Host "Launcher  : $LauncherSource"
 
-# Only the launcher and a small CMD configuration file are placed in WinDev/.
-# Large modules remain in their staging locations and are referenced in place.
+# Deployment mutation begins only after all five modules and the launcher pass validation.
+New-Item -ItemType Directory -Force -Path $Deploy | Out-Null
 Copy-Item -LiteralPath $LauncherSource -Destination (Join-Path $Deploy 'WinDev.exe') -Force
 Write-ModuleConfig -Base $Base -MSYS2 $MSYS2 -Python $Python -ToolChains $ToolChains -DotNet $DotNet
 
@@ -141,5 +87,6 @@ Write-Host "`nPath-based WinDev deployment updated successfully!" -ForegroundCol
 Write-Host "Location     : $Deploy"
 Write-Host "Launcher     : $(Join-Path $Deploy 'WinDev.exe')"
 Write-Host "Module config: $ModuleConfig"
-Write-Host 'All five modules are referenced directly from staging. No module copies or junctions were created.'
-Write-Host 'Existing module directories, if any, were left untouched.'
+Write-Host 'All five modules are lifecycle-validated and referenced directly from staging.'
+Write-Host 'Invalid newest builds are skipped in favour of the newest older valid build.'
+Write-Host 'No module copies or junctions were created; existing module directories were left untouched.'
