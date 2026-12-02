@@ -192,18 +192,27 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
     """Remove abandoned candidate/work artifacts; caller must hold BuildLock."""
     removed: list[Path] = []
     status_root = output_root / "Build-Status"
-    statuses: dict[str, dict[str, Any]] = {}
+    statuses: dict[str, tuple[dict[str, Any], Path]] = {}
+    invalid_history_ids: set[str] = set()
     if status_root.is_dir():
         for path in status_root.glob(f"{MODULE}-*.json"):
-            try:
-                payload = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                continue
             # Derive identity from the enumerated filename; never trust a JSON
             # build_id as a path component during cleanup.
             build_id = path.stem[len(MODULE) + 1:]
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                invalid_history_ids.add(build_id)
+                continue
+            if not isinstance(payload, dict):
+                # A malformed record cannot prove that diagnostic work may be
+                # discarded, nor authorize removal of a published stage.
+                invalid_history_ids.add(build_id)
+                continue
             if payload.get("module") == MODULE and payload.get("build_id") == build_id:
                 statuses[build_id] = (payload, path)
+            else:
+                invalid_history_ids.add(build_id)
 
     staging_root = output_root / "Staging"
     if staging_root.is_dir():
@@ -218,8 +227,11 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
             if not work_dir.is_dir():
                 continue
             build_id = work_dir.name[len(MODULE) + 1:]
-            payload, _status_path = statuses.get(build_id, ({}, None))
-            if payload.get("keep_work") and payload.get("status") in {"failed", "cancelled", "completed", "abandoned"}:
+            payload_record = statuses.get(build_id)
+            if build_id in invalid_history_ids:
+                continue
+            payload = payload_record[0] if payload_record is not None else {}
+            if payload.get("keep_work"):
                 continue
             shutil.rmtree(work_dir, ignore_errors=True)
             removed.append(work_dir)
@@ -230,7 +242,7 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
             expected_stage = f"Staging/{MODULE}-{build_id}"
             if payload.get("staging_path") == expected_stage:
                 final_stage = output_root / "Staging" / f"{MODULE}-{build_id}"
-                if final_stage.is_dir():
+                if final_stage.is_dir() and not final_stage.is_symlink():
                     shutil.rmtree(final_stage, ignore_errors=True)
                     removed.append(final_stage)
             payload["status"] = "abandoned"

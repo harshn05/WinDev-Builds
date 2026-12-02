@@ -30,6 +30,8 @@ def _read_history(path: Path) -> dict[str, Any] | None:
     except (OSError, json.JSONDecodeError):
         return None
     build_id = path.stem[len(MODULE) + 1:]
+    if not isinstance(payload, dict):
+        return None
     if payload.get("module") != MODULE or payload.get("build_id") != build_id:
         return None
     return payload
@@ -156,10 +158,11 @@ def _mark_orphaned_builds_abandoned(output_root: Path) -> None:
             error="Incomplete build artifacts removed by the clean command.",
             keep_work=bool(payload.get("keep_work", False)),
         )
+        expected_stage = f"Staging/{MODULE}-{build_id}"
+        if canonical.get("staging_path") == expected_stage and stage.is_dir() and not stage.is_symlink():
+            import shutil
+            shutil.rmtree(stage, ignore_errors=True)
         write_json_atomic(history_path, canonical)
-        marker = stage / "Build-Status.json"
-        if marker.exists():
-            marker.unlink()
 
 
 def _run_cli_build_under_lifecycle_lock(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any]) -> int:

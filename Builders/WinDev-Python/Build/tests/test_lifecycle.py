@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from windev_python import cli
-from windev_python.build_state import BuildLock, BuildLockError, write_build_status
+from windev_python.build_state import BuildLock, BuildLockError, clean_incomplete_builds, write_build_status
 
 
 class LifecycleTests(unittest.TestCase):
@@ -138,6 +138,57 @@ class LifecycleTests(unittest.TestCase):
         status = json.loads((self.output / "Build-Status" / f"WinDev-Python-{build_id}.json").read_text(encoding="utf-8"))
         self.assertEqual(status["status"], "abandoned")
         self.assertFalse(stage.exists())
+
+    def test_clean_removes_orphaned_published_stage_but_preserves_completed_and_kept_work(self):
+        orphan_id = "20261202-120000-000001"
+        orphan_stage = self.output / "Staging" / f"WinDev-Python-{orphan_id}"
+        orphan_stage.mkdir(parents=True)
+        (orphan_stage / "Build-Status.json").write_text("{}", encoding="utf-8")
+        write_build_status(
+            self.output, orphan_id, "building", started_at_utc="2026-12-02T12:00:00Z",
+            staging_path=f"Staging/WinDev-Python-{orphan_id}", keep_work=True,
+        )
+        work = self.output / "Work" / "WinPython" / orphan_id
+        work.mkdir(parents=True)
+
+        completed_id = "20261202-120001-000001"
+        completed_stage = self.output / "Staging" / f"WinDev-Python-{completed_id}"
+        completed_stage.mkdir(parents=True)
+        write_build_status(
+            self.output, completed_id, "completed", started_at_utc="2026-12-02T12:00:01Z",
+            staging_path=f"Staging/WinDev-Python-{completed_id}",
+        )
+
+        args = argparse.Namespace(action="clean", repo_root=self.repo, output_root=self.output, keep_work=False)
+        with patch.object(cli, "_load_config", return_value=(self.runtime, self.packages)):
+            self.assertEqual(cli.run(args), 0)
+        status = json.loads((self.output / "Build-Status" / f"WinDev-Python-{orphan_id}.json").read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "abandoned")
+        self.assertFalse(orphan_stage.exists())
+        self.assertTrue(completed_stage.is_dir())
+        self.assertTrue(work.is_dir(), "--keep-work artifacts must survive cleanup of an interrupted build")
+
+
+    def test_clean_preserves_work_for_non_object_and_mismatched_history(self):
+        cases = {
+            "20261202-120010-000001": "[]",
+            "20261202-120011-000001": json.dumps({"module": "WinDev-Python", "build_id": "other"}),
+        }
+        work_dirs = []
+        status_root = self.output / "Build-Status"
+        status_root.mkdir(parents=True, exist_ok=True)
+        work_root = self.output / "Work" / "WinPython"
+        for build_id, raw in cases.items():
+            (status_root / f"WinDev-Python-{build_id}.json").write_text(raw, encoding="utf-8")
+            work = work_root / build_id
+            work.mkdir(parents=True)
+            work_dirs.append(work)
+
+        removed = clean_incomplete_builds(self.output)
+
+        self.assertEqual(removed, [])
+        for work in work_dirs:
+            self.assertTrue(work.is_dir(), "ambiguous history must preserve diagnostic work")
 
     def _write_completed_fixture(self, build_id):
         stage = self.output / "Staging" / f"WinDev-Python-{build_id}"

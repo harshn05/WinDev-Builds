@@ -15,7 +15,7 @@ if str(BUILD_DIR) not in sys.path:
     sys.path.insert(0, str(BUILD_DIR))
 
 from windev_toolchains import cli
-from windev_toolchains.build_state import BuildLock, BuildLockError, write_build_status
+from windev_toolchains.build_state import BuildLock, BuildLockError, clean_incomplete_builds, write_build_status
 
 
 class LifecycleTests(unittest.TestCase):
@@ -179,20 +179,65 @@ class LifecycleTests(unittest.TestCase):
         build_id = "20261202-120000-000001"
         stage = self.output / "Staging" / f".{cli.MODULE}-{build_id}.building"
         stage.mkdir(parents=True)
+        published_stage = self.output / "Staging" / f"{cli.MODULE}-{build_id}"
+        published_stage.mkdir(parents=True)
         work = self.output / "Work" / f"{cli.MODULE}-{build_id}"
         work.mkdir(parents=True)
         downloads = self.output / "Downloads" / cli.MODULE / "MSVC" / "runner" / "downloads"
         downloads.mkdir(parents=True)
         (downloads / "cache.cab").write_bytes(b"persistent cache")
-        write_build_status(self.output, build_id, "building", started_at_utc="2026-12-02T12:00:00Z")
+        write_build_status(
+            self.output, build_id, "building", started_at_utc="2026-12-02T12:00:00Z",
+            staging_path=f"Staging/{cli.MODULE}-{build_id}", keep_work=True,
+        )
         args = self._args(action="clean")
         with patch.object(cli, "_load_config", return_value=self.config):
             self.assertEqual(cli.run(args), 0)
         status = json.loads((self.output / "Build-Status" / f"{cli.MODULE}-{build_id}.json").read_text(encoding="utf-8"))
         self.assertEqual(status["status"], "abandoned")
         self.assertFalse(stage.exists())
-        self.assertFalse(work.exists())
+        self.assertFalse(published_stage.exists())
+        self.assertTrue(work.is_dir(), "--keep-work artifacts must survive cleanup of an interrupted build")
         self.assertTrue((downloads / "cache.cab").is_file())
+
+    def test_clean_ignores_non_object_history_and_preserves_ambiguous_artifacts(self):
+        build_id = "20261202-120000-000099"
+        history = self.output / "Build-Status" / f"{cli.MODULE}-{build_id}.json"
+        history.parent.mkdir(parents=True, exist_ok=True)
+        history.write_text("[]", encoding="utf-8")
+        published = self.output / "Staging" / f"{cli.MODULE}-{build_id}"
+        published.mkdir(parents=True)
+        work = self.output / "Work" / f"{cli.MODULE}-{build_id}"
+        work.mkdir(parents=True)
+
+        removed = clean_incomplete_builds(self.output)
+
+        self.assertEqual(removed, [])
+        self.assertTrue(published.is_dir(), "invalid history must not authorize published-stage deletion")
+        self.assertTrue(work.is_dir(), "invalid history must not discard potentially retained diagnostics")
+        self.assertEqual(history.read_text(encoding="utf-8"), "[]")
+
+
+    def test_clean_does_not_remove_symlink_as_published_stage(self):
+        build_id = "20261202-120000-000098"
+        target = self.output / "outside-target"
+        target.mkdir(parents=True)
+        (target / "keep.txt").write_text("keep", encoding="utf-8")
+        stage_link = self.output / "Staging" / f"{cli.MODULE}-{build_id}"
+        stage_link.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            stage_link.symlink_to(target, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory symlinks are unavailable in this environment")
+        write_build_status(
+            self.output, build_id, "building", started_at_utc="2026-12-02T12:00:00Z",
+            staging_path=f"Staging/{cli.MODULE}-{build_id}",
+        )
+
+        clean_incomplete_builds(self.output)
+
+        self.assertTrue(stage_link.is_symlink())
+        self.assertTrue((target / "keep.txt").is_file())
 
     def _make_candidate(self, build_id: str, *, status="completed", manifest_id=None):
         stage = self.output / "Staging" / f"{cli.MODULE}-{build_id}"

@@ -195,6 +195,7 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
     removed: list[Path] = []
     status_root = output_root / "Build-Status"
     statuses: dict[str, tuple[Path, dict[str, Any]]] = {}
+    invalid_history_ids: set[str] = set()
     if status_root.is_dir():
         for path in status_root.glob(f"{MODULE}-*.json"):
             filename_id = path.stem[len(MODULE) + 1:]
@@ -203,13 +204,16 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
             try:
                 payload = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
+                invalid_history_ids.add(filename_id)
                 continue
-            # Never trust a payload-supplied ID for path construction.
+            # A malformed or mismatched record cannot authorize deletion of
+            # diagnostic work or a published staging directory.
             if (
                 not isinstance(payload, dict)
                 or payload.get("module") != MODULE
                 or payload.get("build_id") != filename_id
             ):
+                invalid_history_ids.add(filename_id)
                 continue
             statuses[filename_id] = (path, payload)
 
@@ -225,10 +229,10 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
         for work_dir in work_root.iterdir():
             if not work_dir.is_dir():
                 continue
+            if work_dir.name in invalid_history_ids:
+                continue
             payload = statuses.get(work_dir.name, (None, {}))[1]
-            if payload.get("keep_work", False) and payload.get("status") in {
-                "failed", "cancelled", "completed", "abandoned"
-            }:
+            if payload.get("keep_work", False):
                 continue
             shutil.rmtree(work_dir, ignore_errors=True)
             removed.append(work_dir)
@@ -239,9 +243,16 @@ def clean_incomplete_builds(output_root: Path) -> list[Path]:
 
     for build_id, (history_path, payload) in statuses.items():
         if payload.get("status") == "building":
+            expected_stage = f"Staging/{MODULE}-{build_id}"
+            if payload.get("staging_path") == expected_stage:
+                final_stage = staging_root / f"{MODULE}-{build_id}"
+                if final_stage.is_dir() and not final_stage.is_symlink():
+                    shutil.rmtree(final_stage, ignore_errors=True)
+                    removed.append(final_stage)
             payload["status"] = "abandoned"
             payload["updated_at_utc"] = utc_now()
             payload["completed_at_utc"] = payload["updated_at_utc"]
-            payload["error"] = "Temporary build artifacts removed by the clean command."
+            payload["validation"] = {"status": "not_run"}
+            payload["error"] = "Incomplete build artifacts removed by the clean command."
             write_json_atomic(history_path, payload)
     return removed

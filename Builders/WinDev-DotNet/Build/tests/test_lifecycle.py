@@ -92,6 +92,64 @@ class LifecycleContractTests(unittest.TestCase):
         self.assertEqual(result["build_id"], self.build_id)
         self.assertEqual(validator.call_count, 1)
 
+    def test_clean_removes_only_orphaned_published_stage(self):
+        payload = lifecycle._canonical_status(
+            self.root, self.build_id, "building", "2026-12-02T00:00:00Z",
+            staging_dir=self.stage,
+        )
+        self.history.write_text(json.dumps(payload))
+        completed_stage = self.root / "Staging" / "WinDev-DotNet-completed"
+        completed_stage.mkdir(parents=True)
+        completed_history = self.root / "Build-Status" / "WinDev-DotNet-completed.json"
+        completed_payload = lifecycle._canonical_status(
+            self.root, "completed", "completed", "2026-12-02T00:00:01Z",
+            staging_dir=completed_stage,
+        )
+        completed_history.write_text(json.dumps(completed_payload))
+
+        lifecycle._mark_orphaned_builds_abandoned(self.root)
+        updated = json.loads(self.history.read_text())
+        self.assertEqual(updated["status"], "abandoned")
+        self.assertFalse(self.stage.exists())
+        self.assertTrue(completed_stage.is_dir(), "completed staging builds must never be removed")
+
+    def test_dotnet_clean_preserves_keep_work_directories(self):
+        from windev_dotnet import cli
+
+        work_root = self.root / "Work"
+        kept_id = "kept-build"
+        removed_id = "ordinary-build"
+        kept = work_root / f"WinDev-DotNet-{kept_id}"
+        removed = work_root / f"WinDev-DotNet-{removed_id}"
+        kept.mkdir(parents=True)
+        removed.mkdir(parents=True)
+        (self.root / "Build-Status" / f"WinDev-DotNet-{kept_id}.json").write_text(json.dumps({
+            "module": "WinDev-DotNet", "build_id": kept_id, "status": "building", "keep_work": True,
+        }))
+        (self.root / "Build-Status" / f"WinDev-DotNet-{removed_id}.json").write_text(json.dumps({
+            "module": "WinDev-DotNet", "build_id": removed_id, "status": "building", "keep_work": False,
+        }))
+
+        with patch.object(cli, "build_lock", lambda _path: __import__("contextlib").nullcontext()):
+            self.assertEqual(cli.clean(self.root), 0)
+        self.assertTrue(kept.is_dir())
+        self.assertFalse(removed.exists())
+
+    def test_non_object_history_is_rejected_without_crashing_cleanup(self):
+        from windev_dotnet import cli
+
+        self.history.write_text("[]", encoding="utf-8")
+        work = self.root / "Work" / f"WinDev-DotNet-{self.build_id}"
+        work.mkdir(parents=True)
+
+        self.assertIsNone(lifecycle._read_history(self.history))
+        with patch.object(cli, "build_lock", lambda _path: __import__("contextlib").nullcontext()):
+            self.assertEqual(cli.clean(self.root), 0)
+        lifecycle._mark_orphaned_builds_abandoned(self.root)
+
+        self.assertTrue(work.is_dir(), "invalid history must not discard potentially retained diagnostics")
+        self.assertEqual(self.history.read_text(encoding="utf-8"), "[]")
+
     def test_clean_marks_building_history_abandoned(self):
         payload = lifecycle._canonical_status(
             self.root, self.build_id, "building", "2026-12-02T00:00:00Z",

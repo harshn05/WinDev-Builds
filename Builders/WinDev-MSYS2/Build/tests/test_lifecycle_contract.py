@@ -74,6 +74,62 @@ class LifecycleContractTests(unittest.TestCase):
             finally:
                 first.release()
 
+    def test_clean_removes_only_orphaned_published_stage_and_preserves_completed_and_kept_work(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            staging = root / "Staging"
+            orphan_id = "20261202-120000-000001"
+            orphan_stage = staging / f"WinDev-MSYS2-{orphan_id}"
+            orphan_stage.mkdir(parents=True)
+            (orphan_stage / "Build-Status.json").write_text("{}", encoding="utf-8")
+            write_build_status(
+                root, orphan_id, "building", started_at_utc="2026-12-02T00:00:00Z",
+                staging_path=f"Staging/WinDev-MSYS2-{orphan_id}", keep_work=True,
+            )
+            work = root / "Work" / "MSYS2" / orphan_id
+            work.mkdir(parents=True)
+
+            completed_id = "20261202-120001-000001"
+            completed_stage = staging / f"WinDev-MSYS2-{completed_id}"
+            completed_stage.mkdir(parents=True)
+            write_build_status(
+                root, completed_id, "completed", started_at_utc="2026-12-02T00:00:01Z",
+                staging_path=f"Staging/WinDev-MSYS2-{completed_id}",
+            )
+
+            removed = clean_incomplete_builds(root)
+            status = json.loads((root / "Build-Status" / f"WinDev-MSYS2-{orphan_id}.json").read_text(encoding="utf-8"))
+            self.assertEqual(status["status"], "abandoned")
+            self.assertEqual(status["validation"], {"status": "not_run"})
+            self.assertFalse(orphan_stage.exists())
+            self.assertTrue(completed_stage.is_dir())
+            self.assertTrue(work.is_dir(), "--keep-work artifacts must survive cleanup of an interrupted build")
+            self.assertIn(orphan_stage, removed)
+
+
+    def test_cleanup_preserves_work_for_non_object_and_mismatched_history(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            status_root = root / "Build-Status"
+            status_root.mkdir()
+            work_root = root / "Work" / "MSYS2"
+            cases = {
+                "20261202-120010-000001": "[]",
+                "20261202-120011-000001": json.dumps({"module": "WinDev-MSYS2", "build_id": "other"}),
+            }
+            work_dirs = []
+            for build_id, raw in cases.items():
+                (status_root / f"WinDev-MSYS2-{build_id}.json").write_text(raw, encoding="utf-8")
+                work = work_root / build_id
+                work.mkdir(parents=True)
+                work_dirs.append(work)
+
+            removed = clean_incomplete_builds(root)
+
+            self.assertEqual(removed, [])
+            for work in work_dirs:
+                self.assertTrue(work.is_dir(), "ambiguous history must preserve diagnostic work")
+
     def test_cleanup_rejects_mismatched_payload_build_id_without_path_write(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
