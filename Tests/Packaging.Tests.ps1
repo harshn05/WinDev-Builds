@@ -38,6 +38,23 @@ function Get-ArtifactSnapshot([string]$Root) {
 $Modules = @(Get-WinDevPackagingModuleNames)
 $Required = Get-WinDevPackagingRequiredPaths
 
+function Get-PackageTestBuildId([string]$Module, [int]$Sequence = 1) {
+    switch ($Module) {
+        { $_ -in @('WinDev-Base', 'WinDev-Python', 'WinDev-ToolChains') } {
+            return ('20261202-120000-{0:D6}' -f $Sequence)
+        }
+        'WinDev-MSYS2' {
+            if ($Sequence -eq 1) { return '20261202-120000' }
+            return ('20261202-120000-{0:D2}' -f $Sequence)
+        }
+        'WinDev-DotNet' {
+            if ($Sequence -eq 1) { return '20261202-120000' }
+            return ('20261202-120000-{0}' -f $Sequence)
+        }
+        default { throw "Unknown package test module: $Module" }
+    }
+}
+
 function New-PackageBuild {
     param(
         [string]$Root,
@@ -106,7 +123,8 @@ function New-PackageBuild {
 function New-PackageFixture([string]$Root) {
     New-Item -ItemType Directory -Force -Path (Join-Path $Root 'Build-Output\Staging') | Out-Null
     foreach ($module in $Modules) {
-        New-PackageBuild -Root $Root -Module $module -BuildId '20261202-120000-000001' | Out-Null
+        $buildId = Get-PackageTestBuildId -Module $module
+        New-PackageBuild -Root $Root -Module $module -BuildId $buildId | Out-Null
     }
 }
 
@@ -118,7 +136,7 @@ try {
     $successRoot = Join-Path $root 'success'
     New-Item -ItemType Directory -Force -Path $successRoot | Out-Null
     New-PackageFixture $successRoot
-    New-PackageBuild -Root $successRoot -Module 'WinDev-Base' -BuildId '20261202-120000-000002' -Status 'failed' | Out-Null
+    New-PackageBuild -Root $successRoot -Module 'WinDev-Base' -BuildId (Get-PackageTestBuildId -Module 'WinDev-Base' -Sequence 2) -Status 'failed' | Out-Null
 
     $createMock = {
         param($Source, $Destination, $Module)
@@ -140,14 +158,16 @@ try {
         -VerifyOperation $verifyMock
     Assert-True $result.Succeeded 'All mocked packaging operations should succeed.'
     Assert-True ($result.Rebuilt -eq 5) 'A fresh fixture should rebuild all five module archives.'
-    Assert-True ($result.SelectedBuilds['WinDev-Base'].BuildId -eq '20261202-120000-000001') 'Invalid newest Base candidate must fall back to the older valid build.'
-    $baseIso = Join-Path $successRoot 'WinDev-Base.iso'
-    Assert-True (([System.IO.File]::ReadAllText($baseIso)).Contains('WinDev-Base-20261202-120000-000001')) 'Packaging must use the selected older valid Base staging directory.'
+    Assert-True ($result.SelectedBuilds['WinDev-Base'].BuildId -eq (Get-PackageTestBuildId -Module 'WinDev-Base')) 'Invalid newest Base candidate must fall back to the older valid build.'
     foreach ($module in $Modules) {
+        $expectedBuildId = Get-PackageTestBuildId -Module $module
+        Assert-True ($result.SelectedBuilds[$module].BuildId -ceq $expectedBuildId) "$module must select its valid module-specific build ID."
         Assert-True (Test-Path -LiteralPath (Join-Path $successRoot "$module.iso") -PathType Leaf) "$module ISO must be published."
         Assert-True (Test-Path -LiteralPath (Join-Path $successRoot "$module.iso.zst") -PathType Leaf) "$module ZST must be published."
         Assert-True (Test-Path -LiteralPath (Join-Path $successRoot ".win-dev-manifests\$module.json") -PathType Leaf) "$module metadata manifest must be written."
     }
+    $baseIso = Join-Path $successRoot 'WinDev-Base.iso'
+    Assert-True (([System.IO.File]::ReadAllText($baseIso)).Contains('WinDev-Base-' + (Get-PackageTestBuildId -Module 'WinDev-Base'))) 'Packaging must use the selected older valid Base staging directory.'
 
     # 2. A second run with unchanged source metadata must not invoke mock tools.
     $counter = [pscustomobject]@{ Count = 0 }
@@ -171,7 +191,8 @@ try {
     }
     New-Item -ItemType Directory -Force -Path (Join-Path $invalidRoot '.win-dev-manifests') | Out-Null
     [System.IO.File]::WriteAllText((Join-Path $invalidRoot '.win-dev-manifests\sentinel.json'), 'keep-this-manifest')
-    $badMarker = Join-Path $invalidRoot 'Build-Output\Staging\WinDev-DotNet-20261202-120000-000001\Build-Status.json'
+    $dotnetBuildId = Get-PackageTestBuildId -Module 'WinDev-DotNet'
+    $badMarker = Join-Path $invalidRoot "Build-Output\Staging\WinDev-DotNet-$dotnetBuildId\Build-Status.json"
     Remove-Item -LiteralPath $badMarker -Force
     $before = Get-ArtifactSnapshot $invalidRoot
     Assert-Throws {
@@ -187,7 +208,8 @@ try {
     $compressionRoot = Join-Path $root 'compression-failure'
     New-Item -ItemType Directory -Force -Path $compressionRoot | Out-Null
     New-PackageFixture $compressionRoot
-    $baseModule = Join-Path $compressionRoot 'Build-Output\Staging\WinDev-Base-20261202-120000-000001\WinDev-Base'
+    $baseBuildId = Get-PackageTestBuildId -Module 'WinDev-Base'
+    $baseModule = Join-Path $compressionRoot "Build-Output\Staging\WinDev-Base-$baseBuildId\WinDev-Base"
     [System.IO.File]::WriteAllText((Join-Path $baseModule 'changed.txt'), 'force-rebuild')
     $oldIso = Join-Path $compressionRoot 'WinDev-Base.iso'
     $oldZst = "$oldIso.zst"
@@ -220,7 +242,8 @@ try {
     $publishRoot = Join-Path $root 'publish-failure'
     New-Item -ItemType Directory -Force -Path $publishRoot | Out-Null
     New-PackageFixture $publishRoot
-    $baseModule2 = Join-Path $publishRoot 'Build-Output\Staging\WinDev-Base-20261202-120000-000001\WinDev-Base'
+    $baseBuildId2 = Get-PackageTestBuildId -Module 'WinDev-Base'
+    $baseModule2 = Join-Path $publishRoot "Build-Output\Staging\WinDev-Base-$baseBuildId2\WinDev-Base"
     [System.IO.File]::WriteAllText((Join-Path $baseModule2 'changed.txt'), 'force-rebuild')
     $oldIso2 = Join-Path $publishRoot 'WinDev-Base.iso'
     $oldZst2 = "$oldIso2.zst"
