@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import concurrent.futures
 import shutil
-from datetime import datetime
 from pathlib import Path
 
-from .config import load_config
 from .archive import find_seven_zip
+from .build_state import (
+    BuildLock,
+    build_status_payload,
+    new_build_id,
+    publish_staging,
+    utc_now,
+    write_build_status,
+    write_staging_status,
+)
+from .config import load_config
 from .downloader import download_one
 from .installer import install_package
 from .logger import create_logger
@@ -14,8 +22,274 @@ from .manifest import write_manifest
 from .models import ResolvedPackage
 from .validator import validate_base, audit_tools_inventory
 from .vscode_extensions import (
-    freeze_extensions, install_frozen_extensions, cleanup_vscode_build_artifacts,
+    freeze_extensions,
+    install_frozen_extensions,
+    cleanup_vscode_build_artifacts,
 )
+
+
+MODULE = "WinDev-Base"
+
+
+def _status(
+    *,
+    build_id: str,
+    state: str,
+    started_at: str,
+    output_root: Path,
+    final_root: Path,
+    log_path: Path,
+    error: str | None = None,
+    validation: dict | None = None,
+    manifest_path: Path | None = None,
+) -> dict:
+    return build_status_payload(
+        MODULE,
+        build_id,
+        state,
+        started_at_utc=started_at,
+        staging_path=str(final_root.relative_to(output_root)),
+        module_path=str((final_root / MODULE).relative_to(output_root)),
+        manifest_path=(str(manifest_path.relative_to(output_root)) if manifest_path else None),
+        log_path=str(log_path.relative_to(output_root)),
+        validation=validation or {"status": "not_run"},
+        error=error,
+    )
+
+
+def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
+               source_base: Path, packages, required_directories, logger,
+               log_path: Path) -> int:
+    staging_parent = output_root / "Staging"
+    candidate_parent = staging_parent / ".building"
+    downloads_root = output_root / "Downloads"
+    work_root = output_root / "Work"
+    staging_parent.mkdir(parents=True, exist_ok=True)
+    candidate_parent.mkdir(parents=True, exist_ok=True)
+    downloads_root.mkdir(parents=True, exist_ok=True)
+    work_root.mkdir(parents=True, exist_ok=True)
+
+    # The lock covers candidate creation, build, validation and publication.
+    with BuildLock(output_root, MODULE):
+        build_id = new_build_id()
+        started_at = utc_now()
+        candidate_root = candidate_parent / f"{MODULE}-{build_id}"
+        final_root = staging_parent / f"{MODULE}-{build_id}"
+        candidate_base = candidate_root / MODULE
+        candidate_root.mkdir(parents=False, exist_ok=False)
+
+        try:
+            initial = _status(
+                build_id=build_id,
+                state="building",
+                started_at=started_at,
+                output_root=output_root,
+                final_root=final_root,
+                log_path=log_path,
+            )
+            write_staging_status(candidate_root, initial)
+            write_build_status(output_root, initial)
+
+            logger.info("Starting %s build %s", MODULE, build_id)
+            logger.info("Source: %s", source_base)
+            logger.info("Candidate: %s", candidate_base)
+
+            logger.info("[1/7] Copying existing WinDev-Base to candidate staging")
+            shutil.copytree(source_base, candidate_base, dirs_exist_ok=True)
+
+            enabled = [item for item in packages if item.enabled]
+            results: list[ResolvedPackage] = []
+            logger.info("[2/7] Resolving and downloading %d packages (parallel)", len(enabled))
+
+            with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+                future_map = {
+                    pool.submit(download_one, package, downloads_root): package
+                    for package in enabled
+                }
+                for future in concurrent.futures.as_completed(future_map):
+                    package = future_map[future]
+                    try:
+                        result = future.result()
+                        results.append(result)
+                        if result.status == "Cached":
+                            logger.info("Cache hit %-20s %s", package.name, result.version)
+                        else:
+                            logger.info("Downloaded %-20s %s", package.name, result.version)
+                    except Exception as exc:
+                        results.append(ResolvedPackage(
+                            package=package,
+                            version="unknown",
+                            url="",
+                            asset_name="",
+                            status="Failed",
+                            error=str(exc),
+                        ))
+                        logger.error("Download failed for %s: %s", package.name, exc)
+
+            logger.info("[3/7] Installing downloaded packages into candidate staging")
+            seven_zip = find_seven_zip(source_base, candidate_base, build_dir)
+            if seven_zip:
+                logger.info("7-Zip: %s", seven_zip)
+            else:
+                logger.warning("7-Zip not found. Optional ConEmu archive update will be skipped.")
+
+            install_order = sorted(results, key=lambda item: (item.package.name != "seven_zip", item.package.name))
+            for result in install_order:
+                if result.status not in {"Downloaded", "Cached"}:
+                    continue
+                try:
+                    install_package(result, candidate_base, work_root, seven_zip)
+                    if result.package.name == "seven_zip":
+                        seven_zip = find_seven_zip(candidate_base, source_base, build_dir)
+                        logger.info("Bootstrapped 7-Zip: %s", seven_zip or "not found")
+                    result.status = "Installed"
+                    logger.info("Installed %-20s %s", result.package.name, result.version)
+                except Exception as exc:
+                    result.status = "Failed"
+                    result.error = str(exc)
+                    logger.error("Installation failed for %s: %s", result.package.name, exc)
+
+            logger.info("[4/7] Installing frozen VS Code extensions")
+            vscode_dir = candidate_base / "_Tools" / "vscode"
+            frozen_dir = vscode_dir / "frozen-extensions"
+            if (frozen_dir / "extensions.lock.json").is_file():
+                try:
+                    count = install_frozen_extensions(vscode_dir, frozen_dir)
+                    logger.info("Installed %d frozen VS Code extensions", count)
+                except Exception as exc:
+                    logger.error("Frozen VS Code extension installation failed: %s", exc)
+                    vscode_package = next((p for p in packages if p.name == "vscode"), packages[0])
+                    results.append(ResolvedPackage(
+                        package=vscode_package,
+                        version="locked",
+                        url="",
+                        asset_name="frozen-extensions",
+                        status="Failed",
+                        error=str(exc),
+                    ))
+            else:
+                logger.info("No frozen VS Code lock found; skipping extension installation.")
+
+            try:
+                cleanup_vscode_build_artifacts(vscode_dir, frozen_dir)
+                logger.info("VS Code cleanup verified: no VSIX installers or empty data directory")
+            except Exception as exc:
+                logger.error("VS Code cleanup verification failed: %s", exc)
+                vscode_package = next((p for p in packages if p.name == "vscode"), packages[0])
+                results.append(ResolvedPackage(
+                    package=vscode_package,
+                    version="cleanup",
+                    url="",
+                    asset_name="vscode-cleanup",
+                    status="Failed",
+                    error=str(exc),
+                ))
+
+            logger.info("[5/7] Validating candidate WinDev-Base")
+            validate_base(candidate_base, required_directories, source_base)
+
+            logger.info("[6/7] Auditing README _Tools inventory")
+            inventory = audit_tools_inventory(candidate_base / "_Tools")
+            for category, entries in inventory.items():
+                if entries:
+                    logger.warning("%s (%d): %s", category, len(entries), ", ".join(entries))
+                else:
+                    logger.info("%s: complete", category)
+
+            failures = [item for item in results if item.status != "Installed"]
+            required_failures = [item for item in failures if item.package.required]
+            if args.include_optional:
+                required_failures = failures
+            final_state = "failed" if required_failures else "completed"
+
+            logger.info("[7/7] Writing build manifest")
+            manifest_path = write_manifest(
+                candidate_base,
+                build_id,
+                results,
+                source_base,
+                inventory,
+                build_status=final_state,
+            )
+
+            if failures:
+                logger.warning("%d package(s) were not installed; see manifest.", len(failures))
+                for item in failures:
+                    logger.warning("  %s: %s", item.package.name, item.error)
+
+            if required_failures:
+                error = "Required package failures: " + ", ".join(
+                    item.package.name for item in required_failures
+                )
+                logger.error("Build finished with package failures; candidate will not be published.")
+                failed = _status(
+                    build_id=build_id,
+                    state="failed",
+                    started_at=started_at,
+                    output_root=output_root,
+                    final_root=final_root,
+                    log_path=log_path,
+                    error=error,
+                    validation={"status": "passed"},
+                )
+                write_staging_status(candidate_root, failed)
+                write_build_status(output_root, failed)
+                shutil.rmtree(candidate_root, ignore_errors=True)
+                return 10
+
+            completed = _status(
+                build_id=build_id,
+                state="completed",
+                started_at=started_at,
+                output_root=output_root,
+                final_root=final_root,
+                log_path=log_path,
+                validation={"status": "passed"},
+                manifest_path=final_root / MODULE / "Build-Manifest.json",
+            )
+            write_staging_status(candidate_root, completed)
+            published = publish_staging(candidate_root, final_root)
+            try:
+                write_build_status(output_root, completed)
+            except Exception:
+                # Never leave a deployable-looking output without its history record.
+                shutil.rmtree(published, ignore_errors=True)
+                raise
+
+            logger.info("Build completed and published: %s", published / MODULE)
+            logger.info("Original WinDev-Base was not modified.")
+            return 0
+
+        except KeyboardInterrupt:
+            cancelled = _status(
+                build_id=build_id,
+                state="cancelled",
+                started_at=started_at,
+                output_root=output_root,
+                final_root=final_root,
+                log_path=log_path,
+                error="Build cancelled by user.",
+            )
+            try:
+                write_build_status(output_root, cancelled)
+            finally:
+                shutil.rmtree(candidate_root, ignore_errors=True)
+            raise
+        except Exception as exc:
+            failed = _status(
+                build_id=build_id,
+                state="failed",
+                started_at=started_at,
+                output_root=output_root,
+                final_root=final_root,
+                log_path=log_path,
+                error=f"{type(exc).__name__}: {exc}",
+            )
+            try:
+                write_build_status(output_root, failed)
+            finally:
+                shutil.rmtree(candidate_root, ignore_errors=True)
+            raise
 
 
 def run(args) -> int:
@@ -54,139 +328,14 @@ def run(args) -> int:
     if not source_base.is_dir():
         raise RuntimeError(f"WinDev-Base source directory not found: {source_base}")
 
-    build_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    staging_root = output_root / "Staging" / f"WinDev-Base-{build_id}"
-    staging_base = staging_root / "WinDev-Base"
-    downloads_root = output_root / "Downloads"
-    work_root = output_root / "Work"
-    staging_root.mkdir(parents=True, exist_ok=False)
-    downloads_root.mkdir(parents=True, exist_ok=True)
-    work_root.mkdir(parents=True, exist_ok=True)
-
-    logger.info("Starting WinDev-Base build %s", build_id)
-    logger.info("Source: %s", source_base)
-    logger.info("Staging: %s", staging_base)
-
-    logger.info("[1/5] Copying existing WinDev-Base to staging")
-    shutil.copytree(source_base, staging_base, dirs_exist_ok=True)
-
-    enabled = [item for item in packages if item.enabled]
-    results: list[ResolvedPackage] = []
-    logger.info("[2/5] Resolving and downloading %d packages (parallel)", len(enabled))
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        future_map = {
-            pool.submit(download_one, package, downloads_root): package
-            for package in enabled
-        }
-        for future in concurrent.futures.as_completed(future_map):
-            package = future_map[future]
-            try:
-                result = future.result()
-                results.append(result)
-                if result.status == "Cached":
-                    logger.info("Cache hit %-20s %s", package.name, result.version)
-                else:
-                    logger.info("Downloaded %-20s %s", package.name, result.version)
-            except Exception as exc:
-                result = ResolvedPackage(
-                    package=package,
-                    version="unknown",
-                    url="",
-                    asset_name="",
-                    status="Failed",
-                    error=str(exc),
-                )
-                results.append(result)
-                logger.error("Download failed for %s: %s", package.name, exc)
-
-    logger.info("[3/5] Installing downloaded packages into staging")
-    seven_zip = find_seven_zip(source_base, staging_base, build_dir)
-    if seven_zip:
-        logger.info("7-Zip: %s", seven_zip)
-    else:
-        logger.warning("7-Zip not found. Optional ConEmu archive update will be skipped.")
-    # Bootstrap the portable 7-Zip CLI before packages that require 7z/RAR/SFX extraction.
-    install_order = sorted(results, key=lambda item: (item.package.name != "seven_zip", item.package.name))
-    for result in install_order:
-        if result.status not in {"Downloaded", "Cached"}:
-            continue
-        try:
-            install_package(result, staging_base, work_root, seven_zip)
-            if result.package.name == "seven_zip":
-                seven_zip = find_seven_zip(staging_base, source_base, build_dir)
-                logger.info("Bootstrapped 7-Zip: %s", seven_zip or "not found")
-            result.status = "Installed"
-            logger.info("Installed %-20s %s", result.package.name, result.version)
-        except Exception as exc:
-            result.status = "Failed"
-            result.error = str(exc)
-            logger.error("Installation failed for %s: %s", result.package.name, exc)
-
-    logger.info("[4/6] Installing frozen VS Code extensions")
-    vscode_dir = staging_base / "_Tools" / "vscode"
-    frozen_dir = vscode_dir / "frozen-extensions"
-    if (frozen_dir / "extensions.lock.json").is_file():
-        try:
-            count = install_frozen_extensions(vscode_dir, frozen_dir)
-            logger.info("Installed %d frozen VS Code extensions", count)
-        except Exception as exc:
-            logger.error("Frozen VS Code extension installation failed: %s", exc)
-            results.append(ResolvedPackage(
-                package=next((p for p in packages if p.name == "vscode"), packages[0]),
-                version="locked",
-                url="",
-                asset_name="frozen-extensions",
-                status="Failed",
-                error=str(exc),
-            ))
-    else:
-        logger.info("No frozen VS Code lock found; skipping extension installation.")
-
-    # Final postcondition after package installation: the portable VS Code
-    # tree must not contain VSIX installers or an empty data directory.
-    try:
-        cleanup_vscode_build_artifacts(vscode_dir, frozen_dir)
-        logger.info("VS Code cleanup verified: no VSIX installers or empty data directory")
-    except Exception as exc:
-        logger.error("VS Code cleanup verification failed: %s", exc)
-        results.append(ResolvedPackage(
-            package=next((p for p in packages if p.name == "vscode"), packages[0]),
-            version="cleanup",
-            url="",
-            asset_name="vscode-cleanup",
-            status="Failed",
-            error=str(exc),
-        ))
-
-    logger.info("[5/6] Validating staged WinDev-Base")
-    validate_base(staging_base, required_directories, source_base)
-
-    logger.info("[6/7] Auditing README _Tools inventory")
-    inventory = audit_tools_inventory(staging_base / "_Tools")
-    for category, entries in inventory.items():
-        if entries:
-            logger.warning("%s (%d): %s", category, len(entries), ", ".join(entries))
-        else:
-            logger.info("%s: complete", category)
-
-    logger.info("[7/7] Writing build manifest")
-    manifest_path = write_manifest(staging_base, build_id, results, source_base, inventory)
-
-    failures = [item for item in results if item.status != "Installed"]
-    required_failures = [item for item in failures if item.package.required]
-    if args.include_optional:
-        required_failures = failures
-
-    logger.info("Manifest: %s", manifest_path)
-    logger.info("Build staging completed: %s", staging_base)
-    if failures:
-        logger.warning("%d package(s) were not installed; see manifest.", len(failures))
-        for item in failures:
-            logger.warning("  %s: %s", item.package.name, item.error)
-    if required_failures:
-        logger.error("Build finished with package failures.")
-        return 10
-
-    logger.info("Build completed. Original WinDev-Base was not modified.")
-    return 0
+    return _run_build(
+        args,
+        build_dir=build_dir,
+        repo_root=repo_root,
+        output_root=output_root,
+        source_base=source_base,
+        packages=packages,
+        required_directories=required_directories,
+        logger=logger,
+        log_path=log_path,
+    )

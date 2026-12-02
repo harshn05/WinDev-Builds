@@ -13,10 +13,15 @@ def write_manifest(
     results: list[ResolvedPackage],
     source_root: Path,
     inventory_audit: dict[str, list[str]] | None = None,
+    *,
+    build_status: str = "completed",
 ) -> Path:
     manifest = {
+        "schema_version": 1,
+        "module": "WinDev-Base",
         "product": "WinDev-Base",
         "build_id": build_id,
+        "build_status": build_status,
         "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "update_policy": "latest",
         "source_root": str(source_root),
