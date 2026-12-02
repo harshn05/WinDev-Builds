@@ -127,7 +127,7 @@ def build_status_payload(
 ) -> dict[str, Any]:
     if status not in _VALID_STATUSES:
         raise ValueError(f"Unsupported build status: {status}")
-    terminal = status in {"completed", "failed", "cancelled"}
+    terminal = status in {"completed", "failed", "cancelled", "abandoned"}
     now = utc_now()
     return {
         "schema_version": 1,

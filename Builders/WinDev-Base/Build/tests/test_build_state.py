@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from windev_build.build_state import (
     BuildLock,
@@ -43,6 +44,29 @@ class BuildStateTests(unittest.TestCase):
             marker = write_staging_status(candidate, payload)
             self.assertEqual(json.loads(history.read_text(encoding="utf-8"))["status"], "building")
             self.assertEqual(json.loads(marker.read_text(encoding="utf-8"))["build_id"], payload["build_id"])
+
+    def test_terminal_statuses_receive_completed_timestamp(self):
+        terminal_statuses = {"completed", "failed", "cancelled", "abandoned"}
+        with patch("windev_build.build_state.utc_now", return_value="2026-12-02T00:00:00Z"):
+            for status in terminal_statuses:
+                with self.subTest(status=status):
+                    payload = build_status_payload(
+                        "WinDev-Base",
+                        "test-build",
+                        status,
+                        started_at_utc="2026-12-01T00:00:00Z",
+                    )
+                    self.assertEqual(payload["completed_at_utc"], "2026-12-02T00:00:00Z")
+
+    def test_building_status_has_no_completed_timestamp(self):
+        with patch("windev_build.build_state.utc_now", return_value="2026-12-02T00:00:00Z"):
+            payload = build_status_payload(
+                "WinDev-Base",
+                "test-build",
+                "building",
+                started_at_utc="2026-12-01T00:00:00Z",
+            )
+        self.assertIsNone(payload["completed_at_utc"])
 
     def test_publish_renames_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
