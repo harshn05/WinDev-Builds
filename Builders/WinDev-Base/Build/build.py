@@ -17,6 +17,12 @@ def main() -> int:
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--jobs", type=int, default=4, help="Maximum concurrent package downloads (default: 4)")
     parser.add_argument("--include-optional", action="store_true", help="Fail the build if optional packages fail")
+    parser.add_argument("--keep-work", action="store_true", help="Preserve the staging candidate when a build fails")
+    parser.add_argument(
+        "--full",
+        action="store_true",
+        help="Include all enabled packages, including optional packages",
+    )
     args = parser.parse_args()
 
     try:

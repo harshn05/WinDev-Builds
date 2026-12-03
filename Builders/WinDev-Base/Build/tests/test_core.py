@@ -13,6 +13,7 @@ from pathlib import Path
 from windev_build.archive import extract_archive
 from windev_build.installer import merge_tree, _copy_selected, _find_windows_terminal_root, install_package
 from windev_build.config import load_config
+from windev_build.cli import select_packages
 from windev_build.github import resolve_github_release
 from windev_build.models import Package, ResolvedPackage
 
@@ -66,6 +67,31 @@ class CoreTests(unittest.TestCase):
         self.assertIn("oh_my_posh", names)
         self.assertIn("windows_terminal", names)
         self.assertIn("_Tools", required)
+
+    def test_minimal_package_selection_includes_only_enabled_required(self):
+        config_path = Path(__file__).resolve().parents[1] / "config" / "packages.toml"
+        packages, _ = load_config(config_path)
+
+        selected = select_packages(packages, full=False)
+
+        self.assertTrue(selected)
+        self.assertTrue(all(item.enabled and item.required for item in selected))
+        self.assertEqual(
+            {item.name for item in selected},
+            {item.name for item in packages if item.enabled and item.required},
+        )
+
+    def test_full_package_selection_includes_all_enabled_packages(self):
+        config_path = Path(__file__).resolve().parents[1] / "config" / "packages.toml"
+        packages, _ = load_config(config_path)
+
+        selected = select_packages(packages, full=True)
+
+        self.assertTrue(selected)
+        self.assertEqual(
+            {item.name for item in selected},
+            {item.name for item in packages if item.enabled},
+        )
 
     @patch.dict(os.environ, {"GITHUB_TOKEN": "test-token"})
     @patch("windev_build.github._get_json")

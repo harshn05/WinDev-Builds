@@ -31,6 +31,14 @@ from .vscode_extensions import (
 MODULE = "WinDev-Base"
 
 
+def select_packages(packages, *, full: bool):
+    """Return enabled packages for minimal (required-only) or full builds."""
+    return [
+        package for package in packages
+        if package.enabled and (full or package.required)
+    ]
+
+
 def _status(
     *,
     build_id: str,
@@ -95,14 +103,20 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
             logger.info("[1/7] Copying existing WinDev-Base to candidate staging")
             shutil.copytree(source_base, candidate_base, dirs_exist_ok=True)
 
-            enabled = [item for item in packages if item.enabled]
+            selected_packages = select_packages(packages, full=getattr(args, "full", False))
             results: list[ResolvedPackage] = []
-            logger.info("[2/7] Resolving and downloading %d packages (parallel)", len(enabled))
+            full_mode = getattr(args, "full", False)
+            mode = "full" if full_mode else "minimal"
+            logger.info(
+                "[2/7] Resolving and downloading %d %s packages (parallel)",
+                len(selected_packages),
+                mode,
+            )
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
                 future_map = {
                     pool.submit(download_one, package, downloads_root): package
-                    for package in enabled
+                    for package in selected_packages
                 }
                 for future in concurrent.futures.as_completed(future_map):
                     package = future_map[future]
@@ -232,7 +246,10 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
                 )
                 write_staging_status(candidate_root, failed)
                 write_build_status(output_root, failed)
-                shutil.rmtree(candidate_root, ignore_errors=True)
+                if not getattr(args, "keep_work", False):
+                    shutil.rmtree(candidate_root, ignore_errors=True)
+                else:
+                    logger.warning("Diagnostic candidate preserved: %s", candidate_root)
                 return 10
 
             completed = _status(
@@ -271,7 +288,10 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
             try:
                 write_build_status(output_root, cancelled)
             finally:
-                shutil.rmtree(candidate_root, ignore_errors=True)
+                if not getattr(args, "keep_work", False):
+                    shutil.rmtree(candidate_root, ignore_errors=True)
+                else:
+                    logger.warning("Diagnostic candidate preserved: %s", candidate_root)
             raise
         except Exception as exc:
             failed = _status(
@@ -286,7 +306,10 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
             try:
                 write_build_status(output_root, failed)
             finally:
-                shutil.rmtree(candidate_root, ignore_errors=True)
+                if not getattr(args, "keep_work", False):
+                    shutil.rmtree(candidate_root, ignore_errors=True)
+                else:
+                    logger.warning("Diagnostic candidate preserved: %s", candidate_root)
             raise
 
 
@@ -302,11 +325,18 @@ def run(args) -> int:
     logger = create_logger(log_path)
 
     if args.action == "plan":
-        print("WinDev-Base package plan (latest upstream releases)")
+        full_mode = getattr(args, "full", False)
+        mode = "full" if full_mode else "minimal"
+        print(f"WinDev-Base package plan ({mode} mode, latest upstream releases)")
         for package in packages:
+            selected = package.enabled and (full_mode or package.required)
+            selection = "selected" if selected else "skipped"
             state = "enabled" if package.enabled else "disabled"
             requirement = "required" if package.required else "optional"
-            print(f"  {package.name:22} {state:8} {requirement:8} {package.source}")
+            print(
+                f"  {package.name:22} {selection:8} {state:8} "
+                f"{requirement:8} {package.source}"
+            )
         print("\nREADME-defined _Tools program folders and standalone executables are")
         print("configured where a verified Windows release asset is available.")
         print("Wrappers, _Toolchains, MSYS2 collection and custom settings are preserved.")

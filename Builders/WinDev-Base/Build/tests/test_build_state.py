@@ -83,6 +83,69 @@ class BuildStateTests(unittest.TestCase):
             self.assertFalse(candidate.exists())
             self.assertEqual((destination / "payload.txt").read_text(encoding="utf-8"), "ok")
 
+    def test_publish_retries_transient_permission_error(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / "Staging" / ".candidate.building"
+            destination = root / "Staging" / "published"
+            candidate.mkdir(parents=True)
+            (candidate / "payload.txt").write_text("ok", encoding="utf-8")
+
+            calls = []
+
+            def transient_then_rename(source, target):
+                calls.append((source, target))
+                if len(calls) < 3:
+                    raise PermissionError("temporary lock")
+                Path(source).rename(target)
+
+            with (
+                patch("windev_build.build_state.os.replace", side_effect=transient_then_rename),
+                patch("windev_build.build_state.time.sleep") as sleep,
+            ):
+                self.assertEqual(publish_staging(candidate, destination), destination)
+
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertFalse(candidate.exists())
+            self.assertEqual((destination / "payload.txt").read_text(encoding="utf-8"), "ok")
+
+    def test_publish_raises_after_retry_limit(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / "Staging" / ".candidate.building"
+            destination = root / "Staging" / "published"
+            candidate.mkdir(parents=True)
+
+            with (
+                patch("windev_build.build_state.os.replace", side_effect=PermissionError("locked")) as replace,
+                patch("windev_build.build_state.time.sleep") as sleep,
+            ):
+                with self.assertRaisesRegex(PermissionError, "locked"):
+                    publish_staging(candidate, destination)
+
+            self.assertEqual(replace.call_count, 6)
+            self.assertEqual(sleep.call_count, 5)
+            self.assertTrue(candidate.is_dir())
+            self.assertFalse(destination.exists())
+
+    def test_publish_does_not_retry_other_errors(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            candidate = root / "Staging" / ".candidate.building"
+            destination = root / "Staging" / "published"
+            candidate.mkdir(parents=True)
+
+            with (
+                patch("windev_build.build_state.os.replace", side_effect=OSError("other failure")) as replace,
+                patch("windev_build.build_state.time.sleep") as sleep,
+            ):
+                with self.assertRaisesRegex(OSError, "other failure"):
+                    publish_staging(candidate, destination)
+
+            replace.assert_called_once()
+            sleep.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

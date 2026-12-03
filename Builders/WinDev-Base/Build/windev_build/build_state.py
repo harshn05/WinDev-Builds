@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from contextlib import AbstractContextManager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -161,13 +162,30 @@ def write_staging_status(staging_root: Path, payload: dict[str, Any]) -> Path:
     return path
 
 
+_PUBLISH_RETRY_DELAYS = (0.1, 0.25, 0.5, 1.0, 2.0)
+
+
 def publish_staging(candidate: Path, destination: Path) -> Path:
-    """Atomically publish a validated candidate directory."""
+    """Atomically publish a validated candidate directory.
+
+    Windows may briefly deny a directory rename while another process scans or
+    opens an item in the candidate. Retry only PermissionError, with a bounded
+    backoff. All other errors are surfaced immediately.
+    """
     if not candidate.is_dir():
         raise FileNotFoundError(f"Staging candidate does not exist: {candidate}")
     if destination.exists():
         raise FileExistsError(f"Staging destination already exists: {destination}")
     if candidate.stat().st_dev != destination.parent.stat().st_dev:
         raise ValueError("Candidate and destination must be on the same filesystem.")
-    os.replace(candidate, destination)
-    return destination
+
+    for attempt in range(len(_PUBLISH_RETRY_DELAYS) + 1):
+        try:
+            os.replace(candidate, destination)
+            return destination
+        except PermissionError:
+            if attempt >= len(_PUBLISH_RETRY_DELAYS):
+                raise
+            time.sleep(_PUBLISH_RETRY_DELAYS[attempt])
+
+    raise RuntimeError("Staging publication retry loop exited unexpectedly.")
