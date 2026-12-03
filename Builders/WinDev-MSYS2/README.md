@@ -43,7 +43,7 @@ Retain the extracted MSYS2 work directory for debugging:
 Builders\WinDev-MSYS2\Build\Build.cmd build --keep-work
 ```
 
-Minimal mode skips configured package installation, ITK/HDF5 patches, MINC2 runtime correction, and the WinDev profile loader. Full mode performs the existing 96-package workflow and all integrations. Both modes run the existing two `pacman --noconfirm -Syuu` system-update passes. The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
+Minimal mode skips configured package installation, ITK/HDF5 patches, MINC2 runtime correction, ~~and the WinDev profile loader~~. Full mode performs the existing 96-package workflow and all integrations. Both modes run the existing two `pacman --noconfirm -Syuu` system-update passes. The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
 
 ## Package inventory
 
