@@ -26,7 +26,10 @@ Run from the repository root:
 Builders\WinDev-ToolChains\Build\Build.cmd plan
 Builders\WinDev-ToolChains\Build\Build.cmd build
 Builders\WinDev-ToolChains\Build\Build.cmd validate
+Builders\WinDev-ToolChains\Build\Build.cmd clean
 ```
+
+`plan` discovers current compatible LLVM and WinLibs releases without downloading archives. `build` stages a new runtime candidate, prepares MSVC, downloads/verifies and extracts LLVM and MinGW, validates the complete compiler environment, writes the manifest and publishes the candidate atomically. `validate` selects the newest valid completed staged build, falling back to an older valid candidate when necessary. Use `validate --module-dir "D:\\path\\to\\WinDev-ToolChains"` to validate an explicitly selected directory without lifecycle discovery. `clean` removes abandoned candidate and work artifacts only; it preserves downloads (including the persistent MSVC runner cache), logs, status history, completed staging builds and `--keep-work` directories.
 
 For a deliberately unattended build, an authorized operator can explicitly opt in to the upstream MSVC license switch:
 
@@ -43,12 +46,6 @@ Builders\WinDev-ToolChains\Build\Build.cmd build --vs 2026 --msvc-version 14.52 
 ```
 
 Omit `--msvc-version` and `--sdk-version` to let the upstream portable MSVC script select its latest stable versions. The `--vs` channel defaults to `latest`.
-
-Validate another module directory:
-
-```bat
-Builders\WinDev-ToolChains\Build\Build.cmd validate --module-dir "D:\WinDev\WinDev-ToolChains"
-```
 
 Keep temporary extraction work for diagnostics:
 
@@ -73,12 +70,15 @@ Build-Output/
 ├── Downloads/WinDev-ToolChains/
 │   ├── LLVM/
 │   ├── MinGW/
-│   └── MSVC/
+│   └── MSVC/                    # Persistent portable-msvc runner/download cache
+├── Locks/WinDev-ToolChains.lock
+├── Build-Status/                # Per-build lifecycle history
 ├── Logs/
-├── Work/
+├── Work/WinDev-ToolChains-<build-id>/
 └── Staging/
-    └── WinDev-ToolChains-<timestamp>/
-        ├── BUILD-STATUS.json
+    ├── .WinDev-ToolChains-<build-id>.building/  # Private candidate
+    └── WinDev-ToolChains-<build-id>/            # Atomically published
+        ├── Build-Status.json
         └── WinDev-ToolChains/
             ├── clang/
             ├── mingw64/
@@ -88,15 +88,13 @@ Build-Output/
             └── Build-Manifest.json
 ```
 
-The LLVM `.tar.zst` is decompressed as a stream into `tar.exe`; the builder does not create a full intermediate `.tar` file. MinGW and LLVM extracted payloads are moved into staging on the same output volume. The MSVC bootstrap keeps its own downloaded CAB/MSI cache under `Build-Output/Downloads/WinDev-ToolChains/MSVC/runner/downloads` and moves only the generated `msvc` directory into staging.
+The LLVM `.tar.zst` is decompressed as a stream into `tar.exe`; the builder does not create a full intermediate `.tar` file. MinGW and LLVM extracted payloads are moved into staging on the same output volume. The MSVC bootstrap keeps its own downloaded CAB/MSI cache under `Build-Output/Downloads/WinDev-ToolChains/MSVC/runner/downloads` and moves only the generated `msvc` directory into the candidate. The source `WinDev-ToolChains` directory is not modified and its extracted toolchains are not copied. Only its README and informational MSVC license notice are carried into the staged module.
 
-The source `WinDev-ToolChains` directory is not modified and its extracted toolchains are not copied. Only its README and informational MSVC license notice are carried into the staged module.
+## Manifest and lifecycle records
 
-## Manifest
+`Build-Manifest.json` records schema version, module identity, build ID/status, release tags, upstream URLs, archive SHA-256 hashes, downloaded versions, the hash of the portable MSVC bootstrap script, detected compiler versions, MSVC toolset versions, Windows SDK versions, validation results, and the licence-notice decision. The staging root contains `Build-Status.json`; a matching history record is stored under `Build-Output/Build-Status`.
 
-`Build-Manifest.json` records release tags, upstream URLs, archive SHA-256 hashes, downloaded versions, the hash of the portable MSVC bootstrap script, detected compiler versions, MSVC toolset versions, Windows SDK versions, and validation results.
-
-The license-notice section records that the notice was not interpreted as acceptance, whether the explicit CLI opt-in was used, and whether the upstream `--accept-license` flag was passed. Without the explicit opt-in, the builder keeps the interactive prompt.
+The builder uses a non-blocking per-module lock, unique UTC build IDs, isolated candidate staging, and an atomic directory rename for publication. Failed and cancelled builds are recorded in history and do not publish a completed staging directory.
 
 ## Testing
 
@@ -104,7 +102,6 @@ The license-notice section records that the notice was not interpreted as accept
 python -m unittest discover -s Builders\WinDev-ToolChains\Build\tests -v
 ```
 
-A unit-test pass validates builder logic and expected layouts. It does not replace a full Windows build and compiler smoke test.
-
+Unit tests cover existing archive, download-script, MSVC-consent and validation behaviour plus lifecycle success, failure, cancellation, locking, cleanup and staged-build validation. They mock downloads and compiler extraction. A full Windows build and compiler smoke test remain separate integration checks.
 
 **LLVM extraction memory:** The selected LLVM archive requires a 1 GiB Zstandard window. The builder invokes the decoder with `--long=30`; plan for approximately 1 GiB of decoder window memory during extraction.

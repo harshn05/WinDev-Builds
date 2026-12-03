@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import tempfile
@@ -436,9 +437,29 @@ def clean(output_root: Path) -> int:
         work_root = output_root / "Work"
         staging_root = output_root / "Staging"
         removed = 0
+        retained_work_ids: set[str] = set()
+        invalid_history_ids: set[str] = set()
+        status_root = output_root / "Build-Status"
+        if status_root.is_dir():
+            for history_path in status_root.glob("WinDev-DotNet-*.json"):
+                try:
+                    payload = json.loads(history_path.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    invalid_history_ids.add(history_path.stem[len("WinDev-DotNet-"):])
+                    continue
+                build_id = history_path.stem[len("WinDev-DotNet-"):]
+                if not isinstance(payload, dict):
+                    invalid_history_ids.add(build_id)
+                    continue
+                if payload.get("module") != "WinDev-DotNet" or payload.get("build_id") != build_id:
+                    invalid_history_ids.add(build_id)
+                    continue
+                if payload.get("keep_work") is True:
+                    retained_work_ids.add(build_id)
         if work_root.is_dir():
             for path in work_root.glob("WinDev-DotNet-*"):
-                if path.is_dir():
+                build_id = path.name[len("WinDev-DotNet-"):]
+                if path.is_dir() and build_id not in retained_work_ids and build_id not in invalid_history_ids:
                     shutil.rmtree(path, ignore_errors=True)
                     removed += 1
         if staging_root.is_dir():

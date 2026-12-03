@@ -109,7 +109,7 @@ Build-Output/
 └── Work/         # Temporary extraction and installation files
 ```
 
-A successful build produces a staged module at:
+A build is assembled in a hidden sibling candidate directory named `.WinDev-Base-<build-id>.building`. It is atomically renamed only after validation succeeds. A successful build produces a staged module at:
 
 ```text
 Build-Output/

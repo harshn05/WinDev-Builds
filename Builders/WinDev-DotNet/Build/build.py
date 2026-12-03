@@ -12,7 +12,7 @@ BUILD_DIR = Path(__file__).resolve().parent
 if str(BUILD_DIR) not in sys.path:
     sys.path.insert(0, str(BUILD_DIR))
 
-from windev_dotnet.cli import run
+from windev_dotnet.lifecycle import run
 
 
 def main() -> int:

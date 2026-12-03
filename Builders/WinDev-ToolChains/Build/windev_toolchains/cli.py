@@ -7,21 +7,29 @@ import shutil
 import sys
 import tomllib
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from .archive import extract_7z, extract_tar_zst, find_single_directory, move_directory_contents
+from .build_state import (
+    BuildLock, cleanup_build_artifacts, clean_incomplete_builds,
+    new_build_id, write_build_status, write_staging_status,
+)
 from .downloader import download_asset, download_script
 from .manifest import write_manifest
 from .msvc import build_portable_msvc
 from .release import discover_toolchains
 from .validator import validate
 
+MODULE = "WinDev-ToolChains"
+
 
 def _logger(path: Path) -> logging.Logger:
     path.parent.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger("windev_toolchains")
     logger.setLevel(logging.INFO)
-    logger.handlers.clear()
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
     formatter = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
     file_handler = logging.FileHandler(path, encoding="utf-8")
     stream_handler = logging.StreamHandler()
@@ -32,25 +40,24 @@ def _logger(path: Path) -> logging.Logger:
     return logger
 
 
+def _close_logger(logger: logging.Logger) -> None:
+    for handler in logger.handlers[:]:
+        try:
+            handler.flush()
+            handler.close()
+        finally:
+            logger.removeHandler(handler)
+
+
 def _load_config(build_dir: Path) -> dict:
     with (build_dir / "config" / "toolchains.toml").open("rb") as stream:
         return tomllib.load(stream)
 
 
-def _new_build_id(output_root: Path) -> str:
-    base = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    candidate = base
-    suffix = 1
-    while (output_root / "Staging" / f"WinDev-ToolChains-{candidate}").exists():
-        candidate = f"{base}-{suffix:02d}"
-        suffix += 1
-    return candidate
-
-
 def _copy_module_documentation(source: Path, destination: Path) -> None:
     destination.mkdir(parents=True, exist_ok=True)
-    # Only the small module documentation and license-awareness note are
-    # carried forward. Existing extracted compiler trees are never copied.
+    # Only the small module documentation and license-awareness note are copied.
+    # Existing compiler trees are never copied from the source directory.
     for name in ("README.md", "accept_license_for_msvc.txt"):
         item = source / name
         if not item.is_file():
@@ -67,6 +74,84 @@ def _format_asset(asset) -> None:
     print(f"    URL     : {asset.asset_url}")
 
 
+def _safe_relative_path(output_root: Path, value: str) -> Path:
+    rel = PurePosixPath(value)
+    if rel.is_absolute() or not rel.parts or any(part in ("", ".", "..") for part in rel.parts):
+        raise ValueError(f"Unsafe build metadata path: {value!r}")
+    candidate = output_root.joinpath(*rel.parts).resolve()
+    try:
+        candidate.relative_to(output_root.resolve())
+    except ValueError as exc:
+        raise ValueError(f"Build metadata path escapes output root: {value!r}") from exc
+    return candidate
+
+
+def get_latest_valid_build(output_root: Path) -> tuple[str, Path]:
+    """Return newest completed, internally consistent staged ToolChains module."""
+    history_root = output_root / "Build-Status"
+    if not history_root.is_dir():
+        raise RuntimeError(
+            f"No completed WinDev-ToolChains build history found under {history_root}. Run Build.cmd build first."
+        )
+    records = sorted(history_root.glob(f"{MODULE}-*.json"), key=lambda p: p.name, reverse=True)
+    rejected: list[str] = []
+    for history_file in records:
+        try:
+            history = json.loads(history_file.read_text(encoding="utf-8"))
+            build_id = str(history.get("build_id", ""))
+            if history.get("schema_version") != 1 or history.get("module") != MODULE:
+                raise ValueError("history schema/module mismatch")
+            if history.get("status") != "completed":
+                raise ValueError(f"build status is {history.get('status')!r}")
+            if (history.get("validation") or {}).get("status") != "passed":
+                raise ValueError("history validation is not passed")
+            if not build_id or history_file.name != f"{MODULE}-{build_id}.json":
+                raise ValueError("history filename/build ID mismatch")
+
+            stage_rel = f"Staging/{MODULE}-{build_id}"
+            module_rel = f"{stage_rel}/{MODULE}"
+            manifest_rel = f"{module_rel}/Build-Manifest.json"
+            if history.get("staging_path") != stage_rel:
+                raise ValueError("history staging_path mismatch")
+            if history.get("module_path") != module_rel:
+                raise ValueError("history module_path mismatch")
+            if history.get("manifest_path") != manifest_rel:
+                raise ValueError("history manifest_path mismatch")
+
+            stage_root = _safe_relative_path(output_root, stage_rel)
+            module_root = _safe_relative_path(output_root, module_rel)
+            manifest_path = _safe_relative_path(output_root, manifest_rel)
+            marker = json.loads((stage_root / "Build-Status.json").read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            for item, label in ((marker, "staging marker"), (manifest, "manifest")):
+                if item.get("schema_version") != 1 or item.get("module") != MODULE:
+                    raise ValueError(f"{label} schema/module mismatch")
+                if item.get("build_id") != build_id:
+                    raise ValueError(f"{label} build ID mismatch")
+            if marker.get("staging_path") != stage_rel:
+                raise ValueError("staging marker staging_path mismatch")
+            if marker.get("module_path") != module_rel:
+                raise ValueError("staging marker module_path mismatch")
+            if marker.get("manifest_path") != manifest_rel:
+                raise ValueError("staging marker manifest_path mismatch")
+            if marker.get("status") != "completed":
+                raise ValueError("staging marker is not completed")
+            if (marker.get("validation") or {}).get("status") != "passed":
+                raise ValueError("staging marker validation is not passed")
+            if manifest.get("build_status") != "completed":
+                raise ValueError("manifest build_status is not completed")
+            if not module_root.is_dir():
+                raise ValueError("staged module directory is missing")
+            return build_id, module_root
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            rejected.append(f"{history_file.name}: {exc}")
+    detail = "\n  ".join(rejected[:8])
+    raise RuntimeError(
+        "No valid completed WinDev-ToolChains build was found. Run Build.cmd build first."
+        + (f"\nRejected candidates:\n  {detail}" if detail else "")
+    )
+
+
 def run(args) -> int:
     if sys.version_info < (3, 12):
         raise RuntimeError(
@@ -77,25 +162,39 @@ def run(args) -> int:
     repo_root = args.repo_root.resolve()
     config = _load_config(build_dir)
     source = repo_root / config["build"]["source_directory"]
-    output_root = (args.output_root or (repo_root / config["build"]["output_directory"])).resolve()
+    output_root = (args.output_root or repo_root / config["build"]["output_directory"]).resolve()
+    msvc_config = config["msvc"]
 
     if args.action == "validate":
         if args.accept_msvc_license:
             raise RuntimeError("--accept-msvc-license applies only to the build action")
-        module = (args.module_dir or source).resolve()
-        print(json.dumps(validate(module), indent=2))
+        if args.module_dir:
+            module = args.module_dir.resolve()
+            result = validate(module)
+            result["module_root"] = str(module)
+        else:
+            build_id, module = get_latest_valid_build(output_root)
+            result = validate(module)
+            result["build_id"] = build_id
+            result["module_root"] = str(module)
+        print(json.dumps(result, indent=2))
         return 0
 
-    if args.action == "build":
-        if os.name != "nt":
-            raise RuntimeError("WinDev-ToolChains must be built on Windows x64 (MSVC extraction uses msiexec).")
-        if not source.is_dir():
-            raise RuntimeError(f"WinDev-ToolChains source directory not found: {source}")
-
-    llvm, mingw = discover_toolchains(config)
-    msvc_config = config["msvc"]
+    if args.action == "clean":
+        if args.accept_msvc_license:
+            raise RuntimeError("--accept-msvc-license applies only to the build action")
+        with BuildLock(output_root):
+            print("[WinDev] Cleaning abandoned WinDev-ToolChains build artifacts.")
+            removed = clean_incomplete_builds(output_root)
+            for path in removed:
+                print(f"[WinDev] Removed: {path}")
+            if not removed:
+                print("[WinDev] No abandoned WinDev-ToolChains build artifacts found.")
+            print("[WinDev] Completed staging builds, Downloads (including the MSVC runner cache), logs, status history and --keep-work directories were preserved.")
+        return 0
 
     if args.action == "plan":
+        llvm, mingw = discover_toolchains(config)
         print("WinDev-ToolChains build plan (latest stable upstream releases)")
         _format_asset(llvm)
         _format_asset(mingw)
@@ -110,27 +209,48 @@ def run(args) -> int:
         print("  Output          :", output_root / "Staging")
         return 0
 
-    build_id = _new_build_id(output_root)
-    downloads_root = output_root / "Downloads" / "WinDev-ToolChains"
-    work_root = output_root / "Work" / f"WinDev-ToolChains-{build_id}"
-    staging_root = output_root / "Staging" / f"WinDev-ToolChains-{build_id}"
-    module_stage = staging_root / "WinDev-ToolChains"
-    logger = _logger(output_root / "Logs" / f"WinDev-ToolChains-{build_id}.log")
+    if args.action != "build":
+        raise ValueError(f"Unsupported action: {args.action}")
+    if os.name != "nt":
+        raise RuntimeError("WinDev-ToolChains must be built on Windows x64 (MSVC extraction uses msiexec).")
+    if not source.is_dir():
+        raise RuntimeError(f"WinDev-ToolChains source directory not found: {source}")
+
+    with BuildLock(output_root):
+        return _run_build(args, repo_root, source, output_root, config)
+
+
+def _run_build(args, repo_root: Path, source: Path, output_root: Path, config: dict) -> int:
+    build_id = new_build_id()
+    started_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    downloads_root = output_root / "Downloads" / MODULE
+    work_root = output_root / "Work" / f"{MODULE}-{build_id}"
+    staging_parent = output_root / "Staging"
+    final_stage = staging_parent / f"{MODULE}-{build_id}"
+    temporary_stage = staging_parent / f".{MODULE}-{build_id}.building"
+    module_stage = temporary_stage / MODULE
+    log_path = output_root / "Logs" / f"{MODULE}-{build_id}.log"
+    logger = _logger(log_path)
     published = False
 
-    work_root.mkdir(parents=True, exist_ok=False)
-    staging_root.mkdir(parents=True, exist_ok=False)
-    module_stage.mkdir(parents=True, exist_ok=True)
-
     try:
-        logger.info("Starting WinDev-ToolChains build %s", build_id)
+        write_build_status(
+            output_root, build_id, "building", started_at_utc=started_at,
+            staging_path=final_stage, log_path=log_path, keep_work=args.keep_work,
+        )
+        staging_parent.mkdir(parents=True, exist_ok=True)
+        work_root.mkdir(parents=True, exist_ok=False)
+        temporary_stage.mkdir(parents=True, exist_ok=False)
+        module_stage.mkdir(parents=True, exist_ok=True)
+        logger.info("Starting %s build %s", MODULE, build_id)
         logger.info("Source: %s", source)
-        logger.info("Staging: %s", module_stage)
+        logger.info("Temporary staging: %s", temporary_stage)
+        logger.info("Final staging: %s", final_stage)
         _copy_module_documentation(source, module_stage)
 
         # Resolve the MSVC license decision before downloading the large LLVM
-        # and MinGW archives. By default the upstream script asks interactively.
-        # The acceptance flag is forwarded only after an explicit CLI opt-in.
+        # and MinGW archives. The default remains the upstream interactive prompt.
+        msvc_config = config["msvc"]
         logger.info("[1/4] Preparing portable MSVC and Windows SDK")
         if args.accept_msvc_license:
             logger.warning(
@@ -144,9 +264,6 @@ def run(args) -> int:
         script_path, script_hash = download_script(
             msvc_config["script_url"], msvc_cache / "portable-msvc.py", logger
         )
-        # Runner is persistent because portable-msvc.py uses a relative
-        # `downloads` directory for its own package cache. Its fresh `msvc`
-        # output is moved into staging after each successful run.
         runner_dir = msvc_cache / "runner"
         msvc_options = build_portable_msvc(
             script_path,
@@ -161,17 +278,14 @@ def run(args) -> int:
             logger=logger,
         )
 
-        # Resolve latest releases and download the large archives only after
-        # the MSVC license step has completed successfully.
-        logger.info("[2/4] Downloading and verifying LLVM and MinGW archives")
+        # The larger compiler archives are discovered/downloaded only after the
+        # MSVC licence step has returned successfully.
+        logger.info("[2/4] Discovering, downloading and verifying LLVM and MinGW archives")
+        llvm, mingw = discover_toolchains(config)
         logger.info("LLVM selected: %s (%s)", llvm.tag, llvm.version)
         logger.info("MinGW selected: %s (%s)", mingw.tag, mingw.version)
-        llvm_archive, llvm_hash, llvm_status = download_asset(
-            llvm, downloads_root / "LLVM", logger
-        )
-        mingw_archive, mingw_hash, mingw_status = download_asset(
-            mingw, downloads_root / "MinGW", logger
-        )
+        llvm_archive, llvm_hash, llvm_status = download_asset(llvm, downloads_root / "LLVM", logger)
+        mingw_archive, mingw_hash, mingw_status = download_asset(mingw, downloads_root / "MinGW", logger)
 
         logger.info("[3/4] Extracting LLVM and MinGW")
         llvm_work = work_root / "llvm-extract"
@@ -182,9 +296,7 @@ def run(args) -> int:
             raise RuntimeError(
                 f"Expected exactly one LLVM release root containing bin\\clang.exe; found {len(clang_roots)}"
             )
-        llvm_root = clang_roots[0]
-        # All extracted files are moved, not copied, into staged `clang`.
-        move_directory_contents(llvm_root, module_stage / "clang")
+        move_directory_contents(clang_roots[0], module_stage / "clang")
         shutil.rmtree(llvm_work, ignore_errors=True)
 
         mingw_work = work_root / "mingw-extract"
@@ -217,31 +329,45 @@ def run(args) -> int:
             },
         }
         manifest_path = write_manifest(
-            module_stage,
-            build_id,
-            sources,
-            validation,
+            module_stage, build_id, sources, validation,
             accept_msvc_license=args.accept_msvc_license,
         )
-        (staging_root / "BUILD-STATUS.json").write_text(
-            json.dumps({
-                "build_id": build_id,
-                "status": "completed",
-                "module": str(module_stage),
-                "manifest": str(manifest_path),
-            }, indent=2) + "\n",
-            encoding="utf-8",
-        )
         logger.info("Manifest: %s", manifest_path)
-        logger.info("Staged module: %s", module_stage)
-        logger.info("Build completed. Source WinDev-ToolChains was not modified.")
+
+        # Write candidate marker with the final destination encoded in its paths,
+        # then atomically publish the entire directory.
+        write_staging_status(temporary_stage, build_id)
+        temporary_stage.replace(final_stage)
+        write_build_status(
+            output_root, build_id, "completed", started_at_utc=started_at,
+            staging_path=final_stage, log_path=log_path, keep_work=args.keep_work,
+        )
         published = True
+        logger.info("Staged module: %s", final_stage / MODULE)
+        logger.info("Build completed. Source WinDev-ToolChains was not modified.")
         return 0
-    except Exception:
-        logger.exception("WinDev-ToolChains build failed")
+
+    except KeyboardInterrupt:
+        logger.warning("Build cancelled by user.")
+        cleanup_build_artifacts(temporary_stage, final_stage, work_root,
+                                keep_work=args.keep_work, published=published)
+        write_build_status(
+            output_root, build_id, "cancelled", started_at_utc=started_at,
+            staging_path=final_stage, log_path=log_path, keep_work=args.keep_work,
+            error="Cancelled by user (Ctrl+C).",
+        )
+        raise
+    except Exception as exc:
+        logger.exception("Build failed: %s", exc)
+        cleanup_build_artifacts(temporary_stage, final_stage, work_root,
+                                keep_work=args.keep_work, published=published)
+        write_build_status(
+            output_root, build_id, "failed", started_at_utc=started_at,
+            staging_path=final_stage, log_path=log_path, keep_work=args.keep_work,
+            error=f"{type(exc).__name__}: {exc}",
+        )
         raise
     finally:
         if not args.keep_work and work_root.exists():
             shutil.rmtree(work_root, ignore_errors=True)
-        if not published and staging_root.exists():
-            shutil.rmtree(staging_root, ignore_errors=True)
+        _close_logger(logger)
