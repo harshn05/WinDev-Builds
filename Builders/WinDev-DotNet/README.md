@@ -7,13 +7,18 @@ The builder is maintained separately from the runtime module. It does not instal
 ## What it builds
 
 - The latest stable .NET SDK binary ZIP for the channel inferred from MicrostructureStudio's current `TargetFramework` / `TargetFrameworks` property.
-- A portable NuGet `Packages` store populated from MicrostructureStudio's current project dependency graph.
-- A `PackageInventory.json` listing direct and resolved package versions.
-- A `Build-Manifest.json` with the selected SDK release, official archive hash, project file hash, package inventory, and validation results.
+- A portable NuGet directory layout with `Packages`, `HttpCache`, and `PluginsCache` directories, plus `PackageInventory.json`.
+- In **default/minimal mode**, only the .NET SDK is installed. No NuGet restore, package update, or package installation is performed, and `NuGet/Packages` remains empty.
+- In **full mode** (`--full`), the builder performs the existing baseline and latest-stable dependency workflow and populates the portable NuGet package cache.
+- A `Build-Manifest.json` with the selected SDK release, official archive hash, project file hash, build mode, package inventory, and validation results.
 
 The SDK channel is derived from the downloaded project's `TargetFramework` / `TargetFrameworks` property. For example, `net11.0` selects the .NET `11.0` release channel. The exact SDK patch/build version is never pinned in builder configuration: the builder reads the channel's current `latest-sdk` value from Microsoft's official release index at build time. The official SDK metadata uses an unversioned asset `name` such as `dotnet-sdk-win-x64.zip`; the versioned archive filename is in the asset URL. The builder selects the Windows x64 ZIP by RID and URL/name pattern, then verifies its SHA-512 digest before extraction. It uses the binary ZIP, not the Windows installer.
 
 ## NuGet dependency update policy
+
+The default build is minimal and does not run any NuGet operation that downloads or installs packages. The project file is still read to infer the .NET SDK channel from its target framework. NuGet directory paths are created so the portable loader has the expected layout.
+
+The `--full` build retains the dependency-update workflow described below.
 
 The source project is `managed/MicrostructureStudio.csproj`. By default, the builder first looks for a sibling local checkout at `../MicrostructureStudio/managed/MicrostructureStudio.csproj`; this makes the cache correspond to the same working tree that is normally compiled from beside WinDev-Builds. When no sibling checkout exists, it downloads the configured MicrostructureStudio branch (default: `main`). You can override the source explicitly with `--project-file`.
 
@@ -57,7 +62,7 @@ WinDev-DotNet/
 └── Build-Manifest.json
 ```
 
-`NuGet/Packages` contains complete package versions from both the project-as-authored baseline graph and the latest-stable update graph. Existing complete package versions in the local `WinDev-DotNet/NuGet/Packages` source directory and the newest completed staging module are merged forward rather than discarded. A separate persistent cache under `Build-Output/Cache/WinDev-DotNet/NuGet/Packages` avoids repeat downloads between builds. The package inventory distinguishes the baseline graph, latest-stable graph, and actual package folders carried by the module. Framework/reference packs already supplied by the selected SDK remain under the SDK's `packs/` directory and are recorded separately; they are not copied into `NuGet/Packages` a second time.
+In minimal mode, `NuGet/Packages` is created but remains empty. In full mode, it contains complete package versions from both the project-as-authored baseline graph and the latest-stable update graph. Existing complete package versions in the local `WinDev-DotNet/NuGet/Packages` source directory and the newest completed staging module are merged forward rather than discarded. A separate persistent cache under `Build-Output/Cache/WinDev-DotNet/NuGet/Packages` avoids repeat downloads between builds. The package inventory distinguishes the baseline graph, latest-stable graph, and actual package folders carried by the module. Framework/reference packs already supplied by the selected SDK remain under the SDK's `packs/` directory and are recorded separately; they are not copied into `NuGet/Packages` a second time.
 
 The HTTP cache and NuGet scratch data are not copied into the runtime module. The loader places scratch data in the user's local NuGet scratch directory.
 
@@ -65,7 +70,7 @@ The HTTP cache and NuGet scratch data are not copied into the runtime module. Th
 
 - Windows x64.
 - Internet access to Microsoft's .NET release metadata and SDK archive.
-- Internet access to the MicrostructureStudio GitHub project file and NuGet.org.
+- Internet access to the MicrostructureStudio GitHub project file. Full mode additionally requires NuGet.org access.
 - Python 3.11 or later. The builder prefers the embedded CPython runtime from WinDev-Base, then `py -3.11`, then `python.exe` on PATH.
 - Enough free disk space for the SDK archive, extraction, NuGet download cache, staging, and package-cache copy.
 
@@ -78,6 +83,7 @@ Run from the WinDev-Builds repository root:
 ```bat
 Builders\WinDev-DotNet\Build\Build.cmd plan
 Builders\WinDev-DotNet\Build\Build.cmd build
+Builders\WinDev-DotNet\Build\Build.cmd build --full
 Builders\WinDev-DotNet\Build\Build.cmd validate
 Builders\WinDev-DotNet\Build\Build.cmd clean
 ```
@@ -100,7 +106,7 @@ Keep the temporary project and NuGet HTTP cache for diagnostics:
 Builders\WinDev-DotNet\Build\Build.cmd build --keep-work
 ```
 
-`plan` downloads only the small project file, derives its .NET SDK channel, discovers the current stable SDK, and prints the selected archive and hash without downloading the SDK archive. `validate` checks the latest completed staging build, or a directory supplied through `--module-dir`.
+`plan` downloads only the small project file, derives its .NET SDK channel, discovers the current stable SDK, and prints the selected archive and hash without downloading the SDK archive. It reports minimal mode by default; pass `--full` to inspect the full NuGet workflow. `validate` checks the latest completed staging build, or a directory supplied through `--module-dir`.
 
 ## Build output
 

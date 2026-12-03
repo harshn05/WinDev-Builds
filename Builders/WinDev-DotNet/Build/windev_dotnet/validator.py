@@ -47,8 +47,17 @@ def validate_module(module_dir: Path, run_dotnet: bool = True) -> dict[str, Any]
     except (OSError, json.JSONDecodeError) as exc:
         raise ValidationError(f"Invalid NuGet package inventory: {exc}") from exc
     packages = inventory.get("packages", [])
-    if not isinstance(packages, list) or not packages:
-        raise ValidationError("NuGet package inventory is empty.")
+    if not isinstance(packages, list):
+        raise ValidationError("NuGet package inventory 'packages' field must be a list.")
+    build_mode = inventory.get("build_mode", "full")
+    if build_mode not in ("minimal", "full"):
+        raise ValidationError(f"Unsupported NuGet inventory build mode: {build_mode!r}")
+    if build_mode == "full" and not packages:
+        raise ValidationError("Full-mode NuGet package inventory is empty.")
+    if build_mode == "minimal":
+        package_dirs = [path for path in (module_dir / "NuGet/Packages").iterdir() if path.is_dir()]
+        if packages or package_dirs:
+            raise ValidationError("Minimal-mode NuGet Packages directory must not contain installed packages.")
 
     for package in packages:
         package_path = module_dir / "NuGet/Packages" / package["id"].lower() / package["version"].lower()
@@ -88,5 +97,6 @@ def validate_module(module_dir: Path, run_dotnet: bool = True) -> dict[str, Any]
         "sdk_version": sdk_version,
         "dotnet_version": dotnet_version,
         "package_count": len(packages),
+        "build_mode": build_mode,
         "validated": True,
     }

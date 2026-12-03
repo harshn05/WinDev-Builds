@@ -27,6 +27,7 @@ def main() -> int:
         default="build",
     )
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
+    parser.add_argument("--full", action="store_true", help="Install and cache MicrostructureStudio NuGet dependencies")
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--module-dir", type=Path, help="Module directory to validate")
     parser.add_argument("--project-file", type=Path, help="Use a local MicrostructureStudio .csproj instead of downloading main")

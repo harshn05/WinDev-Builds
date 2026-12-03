@@ -161,7 +161,12 @@ def plan(args: Any, config: dict[str, Any], output_root: Path) -> int:
         say(f"Release date: {asset.release_date}")
         say(f"SDK ZIP    : {asset.url}")
         say(f"SHA-512    : {asset.sha512}")
-        say("NuGet      : latest stable direct and transitive dependencies, restored for win-x64")
+        if getattr(args, "full", False):
+            say("Build mode : full")
+            say("NuGet      : latest stable direct and transitive dependencies, restored for win-x64")
+        else:
+            say("Build mode : minimal (default)")
+            say("NuGet      : directory layout only; no restore, update, or package installation")
         say(f"Output     : {output_root}")
     return 0
 
@@ -237,8 +242,8 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
                 if not (module_dir / relative).exists():
                     raise RuntimeError(f"Official SDK archive is missing expected content: {relative}")
 
-            # Create NuGet layout before restore. The HTTP and plugin caches are
-            # temporary during the build; only resolved package folders are kept.
+            # Always create the portable NuGet layout. Minimal mode deliberately
+            # leaves Packages empty and never invokes restore or package update.
             nuget_root = module_dir / "NuGet"
             module_packages = module_dir / config["nuget"]["packages_dir"]
             module_http = module_dir / config["nuget"]["http_cache_dir"]
@@ -248,78 +253,98 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
 
             write_nuget_config(project_root / "NuGet.Config", config["nuget"]["source_name"], config["nuget"]["source_url"])
 
-            # Preserve the existing project-specific cache from the runtime
-            # source module and newest completed staging module. The cache is
-            # merged into the builder's persistent package store before restore.
-            cache_seeds: list[Path] = []
-            source_module_cache = repo_root / "WinDev-DotNet" / "NuGet" / "Packages"
-            if source_module_cache.is_dir():
-                cache_seeds.append(source_module_cache)
-            previous_module = _get_module_from_staging(staging_root)
-            if previous_module is not None:
-                previous_cache = previous_module / "NuGet" / "Packages"
-                if previous_cache.is_dir() and previous_cache.resolve() != source_module_cache.resolve():
-                    cache_seeds.append(previous_cache)
-            for seed in cache_seeds:
-                merged_count = merge_package_cache(seed, persistent_packages)
-                log(f"Preserved {merged_count} existing NuGet package versions from {seed}.")
-
             work_nuget = work_dir / "NuGet"
             http_cache = work_nuget / "HttpCache"
             plugins_cache = work_nuget / "PluginsCache"
             scratch = work_nuget / config["nuget"]["scratch_dir"]
             env = create_dotnet_environment(module_dir, work_dir, persistent_packages, http_cache, plugins_cache, scratch)
 
-            log("Updating direct PackageReference entries to the highest stable NuGet versions...")
-            graph = update_and_restore_project(
-                dotnet_exe=module_dir / "dotnet.exe",
-                project_file=project_file,
-                project_root=project_root,
-                env=env,
-                restore_rid=config["nuget"]["restore_rid"],
-                self_contained=bool(config["nuget"].get("self_contained", True)),
-                log_path=log_path,
-                emit=log,
-            )
+            if getattr(args, "full", False):
+                # Preserve the existing project-specific cache from the runtime
+                # source module and newest completed staging module before restore.
+                cache_seeds: list[Path] = []
+                source_module_cache = repo_root / "WinDev-DotNet" / "NuGet" / "Packages"
+                if source_module_cache.is_dir():
+                    cache_seeds.append(source_module_cache)
+                previous_module = _get_module_from_staging(staging_root)
+                if previous_module is not None:
+                    previous_cache = previous_module / "NuGet" / "Packages"
+                    if previous_cache.is_dir() and previous_cache.resolve() != source_module_cache.resolve():
+                        cache_seeds.append(previous_cache)
+                for seed in cache_seeds:
+                    merged_count = merge_package_cache(seed, persistent_packages)
+                    log(f"Preserved {merged_count} existing NuGet package versions from {seed}.")
 
-            log(
-                f"Baseline restore resolved {graph['baseline_package_count']} package libraries; "
-                f"latest-stable restore resolved {graph['package_count']} for {graph['runtime_identifier']}."
-            )
-            # Publish all complete entries in this project-specific package
-            # cache: current project graph, latest-stable graph, and preserved
-            # user-managed package versions from earlier module builds.
-            cached_package_list = list_cached_packages(persistent_packages)
-            copied_packages, sdk_packs = copy_resolved_packages(
-                persistent_packages,
-                module_packages,
-                cached_package_list,
-                log,
-                sdk_packs_root=module_dir / "packs",
-            )
+                log("Updating direct PackageReference entries to the highest stable NuGet versions...")
+                graph = update_and_restore_project(
+                    dotnet_exe=module_dir / "dotnet.exe",
+                    project_file=project_file,
+                    project_root=project_root,
+                    env=env,
+                    restore_rid=config["nuget"]["restore_rid"],
+                    self_contained=bool(config["nuget"].get("self_contained", True)),
+                    log_path=log_path,
+                    emit=log,
+                )
+                log(
+                    f"Baseline restore resolved {graph['baseline_package_count']} package libraries; "
+                    f"latest-stable restore resolved {graph['package_count']} for {graph['runtime_identifier']}."
+                )
+                cached_package_list = list_cached_packages(persistent_packages)
+                copied_packages, sdk_packs = copy_resolved_packages(
+                    persistent_packages,
+                    module_packages,
+                    cached_package_list,
+                    log,
+                    sdk_packs_root=module_dir / "packs",
+                )
+                graph_target_frameworks = graph.get("target_frameworks", target_frameworks)
+                graph_runtime_identifier = graph["runtime_identifier"]
+                graph_self_contained = graph["self_contained"]
+                graph_direct_packages = graph["direct_packages"]
+                graph_baseline_packages = graph["baseline_packages"]
+                graph_latest_packages = graph["packages"]
+                graph_promoted_packages = graph["promoted_transitive_packages"]
+                graph_resolved_packages = graph["packages"]
+                update_strategy = "baseline and latest-stable direct/transitive NuGet dependency graphs"
+            else:
+                log("Minimal mode: skipping NuGet restore, package update, and package cache seeding.")
+                copied_packages = []
+                sdk_packs = []
+                graph_target_frameworks = target_frameworks
+                graph_runtime_identifier = None
+                graph_self_contained = None
+                graph_direct_packages = []
+                graph_baseline_packages = []
+                graph_latest_packages = []
+                graph_promoted_packages = []
+                graph_resolved_packages = []
+                update_strategy = "none; minimal mode installs only the .NET SDK and creates empty NuGet directories"
+
             copied_count = len(copied_packages)
-            (module_http).mkdir(parents=True, exist_ok=True)
-            (module_plugins).mkdir(parents=True, exist_ok=True)
+            module_http.mkdir(parents=True, exist_ok=True)
+            module_plugins.mkdir(parents=True, exist_ok=True)
 
             inventory = {
                 "schema_version": 1,
+                "build_mode": "full" if getattr(args, "full", False) else "minimal",
                 "sdk_version": asset.version,
                 "project": config["project"]["repository"],
                 "project_branch": config["project"]["branch"],
                 "project_file": config["project"]["project_path"],
                 "project_file_sha256": project_info["sha256"],
                 "sdk_channel_derived_from_target_frameworks": channel,
-                "target_frameworks": graph.get("target_frameworks", target_frameworks),
-                "runtime_identifier": graph["runtime_identifier"],
-                "self_contained": graph["self_contained"],
-                "direct_packages": graph["direct_packages"],
-                "baseline_packages": graph["baseline_packages"],
-                "latest_stable_packages": graph["packages"],
-                "promoted_transitive_packages": graph["promoted_transitive_packages"],
+                "target_frameworks": graph_target_frameworks,
+                "runtime_identifier": graph_runtime_identifier,
+                "self_contained": graph_self_contained,
+                "direct_packages": graph_direct_packages,
+                "baseline_packages": graph_baseline_packages,
+                "latest_stable_packages": graph_latest_packages,
+                "promoted_transitive_packages": graph_promoted_packages,
                 "packages": copied_packages,
                 "package_count": copied_count,
                 "sdk_provided_packs": sdk_packs,
-                "resolved_package_graph": graph["packages"],
+                "resolved_package_graph": graph_resolved_packages,
                 "generated_at": utc_now(),
             }
             write_json_atomic(module_dir / "NuGet" / "PackageInventory.json", inventory)
@@ -350,17 +375,18 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
                 },
                 "nuget": {
                     "source": config["nuget"]["source_url"],
-                    "update_strategy": "cache the project-as-authored baseline graph plus latest-stable direct and promoted transitive dependencies; SDK-owned runtime packs stay SDK-aligned",
-                    "runtime_identifier": graph["runtime_identifier"],
-                    "self_contained": graph["self_contained"],
-                    "direct_packages": graph["direct_packages"],
-                    "baseline_packages": graph["baseline_packages"],
-                    "latest_stable_packages": graph["packages"],
-                    "promoted_transitive_packages": graph["promoted_transitive_packages"],
-                    "promoted_transitive_count": graph["promoted_transitive_count"],
+                    "build_mode": "full" if getattr(args, "full", False) else "minimal",
+                    "update_strategy": update_strategy,
+                    "runtime_identifier": graph_runtime_identifier,
+                    "self_contained": graph_self_contained,
+                    "direct_packages": graph_direct_packages,
+                    "baseline_packages": graph_baseline_packages,
+                    "latest_stable_packages": graph_latest_packages,
+                    "promoted_transitive_packages": graph_promoted_packages,
+                    "promoted_transitive_count": len(graph_promoted_packages),
                     "resolved_packages": copied_packages,
-                    "baseline_graph_package_count": graph["baseline_package_count"],
-                    "resolved_graph_package_count": graph["package_count"],
+                    "baseline_graph_package_count": len(graph_baseline_packages),
+                    "resolved_graph_package_count": len(graph_resolved_packages),
                     "sdk_provided_packs": sdk_packs,
                     "package_count": copied_count,
                     "copied_package_directories": copied_count,
@@ -371,7 +397,7 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
             }
             write_json_atomic(module_dir / "Build-Manifest.json", sdk_manifest)
 
-            log("Validating the staged .NET SDK and portable NuGet cache...")
+            log("Validating the staged .NET SDK and NuGet directory layout...")
             validation = validate_module(module_dir, run_dotnet=True)
             sdk_manifest["validation"]["dotnet_version"] = validation["dotnet_version"]
             sdk_manifest["validation"]["status"] = "passed"
@@ -379,7 +405,7 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
 
             # Re-read SDK version through the module's own dotnet.exe and ensure
             # it matches the selected official metadata before publishing.
-            log(f"Validated .NET SDK {asset.version} with {copied_count} portable NuGet package versions.")
+            log(f"Validated .NET SDK {asset.version}; portable NuGet package versions: {copied_count}.")
             log("Shutting down .NET build servers before publishing the staging directory...")
             shutdown_dotnet_build_servers(module_dir, env, log_path, log, required=True)
             os.replace(candidate, final_dir)

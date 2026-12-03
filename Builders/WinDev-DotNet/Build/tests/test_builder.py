@@ -375,6 +375,42 @@ class ValidatorTests(unittest.TestCase):
             self.assertTrue(result["validated"])
             self.assertEqual(result["package_count"], 1)
 
+    def test_accepts_minimal_module_with_empty_nuget_packages_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp)
+            for relative in (
+                "host/fxr/11.0.0", "sdk/11.0.100", "packs/Microsoft.NETCore.App.Ref/11.0.0",
+                "packs/Microsoft.NETCore.App.Host.win-x64/11.0.0", "shared/Microsoft.NETCore.App/11.0.0",
+                "NuGet/Packages", "NuGet/HttpCache", "NuGet/PluginsCache",
+            ):
+                (module / relative).mkdir(parents=True, exist_ok=True)
+            for relative in ("dotnet.exe", "LICENSE.txt", "ThirdPartyNotices.txt", "dnx.cmd", "Build-Manifest.json", "README.md"):
+                (module / relative).write_bytes(b"x")
+            (module / "NuGet/PackageInventory.json").write_text(json.dumps({
+                "build_mode": "minimal", "sdk_version": "11.0.100", "packages": [], "package_count": 0
+            }), encoding="utf-8")
+            result = validate_module(module, run_dotnet=False)
+            self.assertTrue(result["validated"])
+            self.assertEqual(result["build_mode"], "minimal")
+            self.assertEqual(result["package_count"], 0)
+
+    def test_rejects_packages_in_minimal_module(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            module = Path(tmp)
+            for relative in (
+                "host/fxr/11.0.0", "sdk/11.0.100", "packs/Microsoft.NETCore.App.Ref/11.0.0",
+                "packs/Microsoft.NETCore.App.Host.win-x64/11.0.0", "shared/Microsoft.NETCore.App/11.0.0",
+                "NuGet/Packages/example.package", "NuGet/HttpCache", "NuGet/PluginsCache",
+            ):
+                (module / relative).mkdir(parents=True, exist_ok=True)
+            for relative in ("dotnet.exe", "LICENSE.txt", "ThirdPartyNotices.txt", "dnx.cmd", "Build-Manifest.json", "README.md"):
+                (module / relative).write_bytes(b"x")
+            (module / "NuGet/PackageInventory.json").write_text(json.dumps({
+                "build_mode": "minimal", "sdk_version": "11.0.100", "packages": [], "package_count": 0
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(ValidationError, "must not contain installed packages"):
+                validate_module(module, run_dotnet=False)
+
     def test_rejects_missing_dotnet_exe(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValidationError):
