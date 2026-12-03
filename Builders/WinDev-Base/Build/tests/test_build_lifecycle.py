@@ -64,7 +64,7 @@ class BuildLifecycleTests(unittest.TestCase):
         self.assertEqual(manifest["schema_version"], 1)
         self.assertEqual(manifest["module"], "WinDev-Base")
         self.assertEqual((self.source / "keep.txt").read_text(encoding="utf-8"), "source remains unchanged")
-        self.assertFalse(list((staging / ".building").glob("*")))
+        self.assertFalse(list(staging.glob(".WinDev-Base-*.building")))
 
     def test_required_package_failure_is_not_published(self):
         package = Package(
@@ -84,7 +84,7 @@ class BuildLifecycleTests(unittest.TestCase):
 
         staging = self.output / "Staging"
         self.assertFalse(list(staging.glob("WinDev-Base-*")))
-        self.assertFalse(list((staging / ".building").glob("*")))
+        self.assertFalse(list(staging.glob(".WinDev-Base-*.building")))
         history = list((self.output / "Build-Status").glob("WinDev-Base-*.json"))
         self.assertEqual(len(history), 1)
         status = json.loads(history[0].read_text(encoding="utf-8"))
@@ -103,7 +103,7 @@ class BuildLifecycleTests(unittest.TestCase):
 
         staging = self.output / "Staging"
         self.assertFalse(list(staging.glob("WinDev-Base-*")))
-        self.assertFalse(list((staging / ".building").glob("*")))
+        self.assertFalse(list(staging.glob(".WinDev-Base-*.building")))
         history = list((self.output / "Build-Status").glob("WinDev-Base-*.json"))
         self.assertEqual(len(history), 1)
         status = json.loads(history[0].read_text(encoding="utf-8"))

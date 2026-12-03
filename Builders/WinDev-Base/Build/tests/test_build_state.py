@@ -37,7 +37,7 @@ class BuildStateTests(unittest.TestCase):
     def test_status_writes_history_and_candidate_marker(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            candidate = root / "Staging" / ".building" / "WinDev-Base-test"
+            candidate = root / "Staging" / ".WinDev-Base-test.building"
             candidate.mkdir(parents=True)
             payload = build_status_payload(
                 "WinDev-Base", new_build_id(), "building",
@@ -75,7 +75,7 @@ class BuildStateTests(unittest.TestCase):
     def test_publish_renames_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            candidate = root / "Staging" / ".building" / "candidate"
+            candidate = root / "Staging" / ".WinDev-Base-candidate.building"
             destination = root / "Staging" / "published"
             candidate.mkdir(parents=True)
             (candidate / "payload.txt").write_text("ok", encoding="utf-8")

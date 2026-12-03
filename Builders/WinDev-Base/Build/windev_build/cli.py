@@ -61,11 +61,9 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
                source_base: Path, packages, required_directories, logger,
                log_path: Path) -> int:
     staging_parent = output_root / "Staging"
-    candidate_parent = staging_parent / ".building"
     downloads_root = output_root / "Downloads"
     work_root = output_root / "Work"
     staging_parent.mkdir(parents=True, exist_ok=True)
-    candidate_parent.mkdir(parents=True, exist_ok=True)
     downloads_root.mkdir(parents=True, exist_ok=True)
     work_root.mkdir(parents=True, exist_ok=True)
 
@@ -73,7 +71,7 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
     with BuildLock(output_root, MODULE):
         build_id = new_build_id()
         started_at = utc_now()
-        candidate_root = candidate_parent / f"{MODULE}-{build_id}"
+        candidate_root = staging_parent / f".{MODULE}-{build_id}.building"
         final_root = staging_parent / f"{MODULE}-{build_id}"
         candidate_base = candidate_root / MODULE
         candidate_root.mkdir(parents=False, exist_ok=False)

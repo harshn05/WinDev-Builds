@@ -7,7 +7,7 @@ It does not yet modify the other four builders or `Deploy.PS1`.
 
 - A non-blocking per-module lock is acquired under `Build-Output/Locks/`.
 - A unique UTC build ID is generated.
-- Work happens under `Build-Output/Staging/.building/WinDev-Base-<build-id>/`.
+- Work happens under `Build-Output/Staging/.WinDev-Base-<build-id>.building/`.
 - `Build-Status.json` is written atomically into the candidate and a history record is maintained under `Build-Output/Build-Status/`.
 - The original `WinDev-Base` source tree remains untouched.
 - Required package failures return exit code 10, record `failed`, and do not publish a staging build.
@@ -40,4 +40,4 @@ The lifecycle integration tests use temporary directories and mocked package ope
 3. Add deployment tests for missing status, failed/building status, mismatched build IDs, invalid manifests, fallback and no mutation when any required module is invalid.
 4. Make ISO packaging consume the same selected validated staging outputs.
 
-Until deployment selection is updated, do not assume `Deploy.PS1` enforces the new status contract. The new staging directory structure is safe from the old timestamp-prefix discovery only if deployment ignores the `.building` subdirectory; the completed directory still needs status validation in the next phase.
+Until deployment selection is updated, do not assume `Deploy.PS1` enforces the new status contract. The new staging directory structure is safe from the old timestamp-prefix discovery only if deployment ignores hidden `.WinDev-Base-<build-id>.building` candidate directories; the completed directory still needs status validation in the next phase.
