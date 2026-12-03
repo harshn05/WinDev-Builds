@@ -24,7 +24,7 @@ def _version(executable: Path, label: str) -> str:
     return output.splitlines()[0]
 
 
-def validate(module: Path) -> dict:
+def validate(module: Path, *, full: bool = False) -> dict:
     module = module.resolve()
     clang = module / "clang"
     mingw = module / "mingw64"
@@ -35,20 +35,10 @@ def validate(module: Path) -> dict:
     gcc_exe = mingw / "bin" / "gcc.exe"
     gxx_exe = mingw / "bin" / "g++.exe"
 
-    for path, label in (
-        (clang_exe, "Clang compiler"),
-        (clang_cl_exe, "Clang-CL compiler"),
-        (clang / "include", "Clang headers"),
-        (clang / "lib", "Clang libraries"),
-        (clang / "libexec", "Clang libexec directory"),
-        (clang / "share", "Clang shared data"),
-        (clang / "lib" / "libomp.lib", "LLVM OpenMP import library"),
-        (gcc_exe, "MinGW GCC compiler"),
-        (gxx_exe, "MinGW G++ compiler"),
-        (mingw / "include", "MinGW headers"),
-        (mingw / "lib", "MinGW libraries"),
-        (mingw / "libexec", "MinGW libexec directory"),
-        (mingw / "share", "MinGW shared data"),
+    required = [
+        (gcc_exe, "MinGW GCC compiler"), (gxx_exe, "MinGW G++ compiler"),
+        (mingw / "include", "MinGW headers"), (mingw / "lib", "MinGW libraries"),
+        (mingw / "libexec", "MinGW libexec directory"), (mingw / "share", "MinGW shared data"),
         (mingw / "x86_64-w64-mingw32", "MinGW target directory"),
         (mingw / "version_info.txt", "MinGW version information"),
         (mingw / "mingwvars.bat", "MinGW environment script"),
@@ -56,7 +46,13 @@ def validate(module: Path) -> dict:
         (msvc / "VC" / "Tools" / "MSVC", "MSVC toolset directory"),
         (msvc / "Windows Kits" / "10" / "Include", "Windows SDK headers"),
         (msvc / "Windows Kits" / "10" / "Lib", "Windows SDK libraries"),
-    ):
+    ]
+    if full:
+        required.extend([(clang_exe, "Clang compiler"), (clang_cl_exe, "Clang-CL compiler"),
+            (clang / "include", "Clang headers"), (clang / "lib", "Clang libraries"),
+            (clang / "libexec", "Clang libexec directory"), (clang / "share", "Clang shared data"),
+            (clang / "lib" / "libomp.lib", "LLVM OpenMP import library")])
+    for path, label in required:
         _require(path, label)
 
     msvc_toolsets = sorted(path for path in (msvc / "VC" / "Tools" / "MSVC").iterdir() if path.is_dir())
@@ -79,10 +75,9 @@ def validate(module: Path) -> dict:
     if not sdk_versions:
         raise RuntimeError("No Windows SDK binary version directory was found")
 
-    return {
+    result = {
         "module": str(module),
-        "clang": _version(clang_exe, "Clang"),
-        "clang_cl": _version(clang_cl_exe, "Clang-CL"),
+        "build_mode": "full" if full else "minimal",
         "mingw_gcc": _version(gcc_exe, "MinGW GCC"),
         "mingw_gxx": _version(gxx_exe, "MinGW G++"),
         "msvc_toolset_versions": [path.name for path in msvc_toolsets],
@@ -90,3 +85,7 @@ def validate(module: Path) -> dict:
         "windows_sdk_versions": sdk_versions,
         "validated": True,
     }
+    if full:
+        result["clang"] = _version(clang_exe, "Clang")
+        result["clang_cl"] = _version(clang_cl_exe, "Clang-CL")
+    return result

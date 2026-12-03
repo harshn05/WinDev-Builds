@@ -107,22 +107,17 @@ def _latest_asset(
     raise RuntimeError(f"No stable x64 {component} asset matched {asset_pattern}")
 
 
-def discover_toolchains(config: dict[str, Any]) -> tuple[ReleaseAsset, ReleaseAsset]:
+def discover_llvm(config: dict[str, Any]) -> ReleaseAsset:
     github = config["github"]
-    common = {
-        "user_agent": github["user_agent"],
-        "accept": github["api_accept"],
-    }
-    llvm = _latest_asset(
-        component="LLVM",
-        api_url=config["llvm"]["release_api_url"],
-        asset_pattern=config["llvm"]["asset_pattern"],
-        **common,
-    )
-    mingw = _latest_asset(
-        component="MinGW",
-        api_url=config["mingw"]["release_api_url"],
-        asset_pattern=config["mingw"]["asset_pattern"],
-        **common,
-    )
-    return llvm, mingw
+    return _latest_asset(component="LLVM", api_url=config["llvm"]["release_api_url"],
+        asset_pattern=config["llvm"]["asset_pattern"], user_agent=github["user_agent"], accept=github["api_accept"])
+
+
+def discover_mingw(config: dict[str, Any]) -> ReleaseAsset:
+    github = config["github"]
+    return _latest_asset(component="MinGW", api_url=config["mingw"]["release_api_url"],
+        asset_pattern=config["mingw"]["asset_pattern"], user_agent=github["user_agent"], accept=github["api_accept"])
+
+
+def discover_toolchains(config: dict[str, Any]) -> tuple[ReleaseAsset, ReleaseAsset]:
+    return discover_llvm(config), discover_mingw(config)

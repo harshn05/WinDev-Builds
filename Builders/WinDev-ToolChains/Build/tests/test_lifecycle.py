@@ -58,14 +58,14 @@ class LifecycleTests(unittest.TestCase):
     def _args(self, **overrides):
         values = dict(
             action="build", repo_root=self.repo, output_root=self.output,
-            keep_work=False, accept_msvc_license=False, vs=None,
+            keep_work=False, accept_msvc_license=False, full=True, vs=None,
             msvc_version=None, sdk_version=None, module_dir=None,
         )
         values.update(overrides)
         return argparse.Namespace(**values)
 
-    def _run_mocked_build(self, fail_at=None, accept_license=False):
-        args = self._args(accept_msvc_license=accept_license)
+    def _run_mocked_build(self, fail_at=None, accept_license=False, full=True):
+        args = self._args(accept_msvc_license=accept_license, full=full)
 
         def fake_download_script(url, target, logger):
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -102,7 +102,7 @@ class LifecycleTests(unittest.TestCase):
             (root / "bin" / "g++.exe").write_bytes(b"g++")
             (root / "mingwvars.bat").write_text("@echo off", encoding="utf-8")
 
-        def fake_validate(module):
+        def fake_validate(module, full=False):
             if fail_at == "validate":
                 raise RuntimeError("injected validation failure")
             return {"validated": True, "clang_version": "test", "mingw_version": "test"}
@@ -111,7 +111,8 @@ class LifecycleTests(unittest.TestCase):
             patch.object(cli, "_load_config", return_value=self.config),
             patch.object(cli, "download_script", side_effect=fake_download_script),
             patch.object(cli, "build_portable_msvc", side_effect=fake_msvc),
-            patch.object(cli, "discover_toolchains", return_value=(self.llvm, self.mingw)),
+            patch.object(cli, "discover_llvm", return_value=self.llvm),
+            patch.object(cli, "discover_mingw", return_value=self.mingw),
             patch.object(cli, "download_asset", side_effect=fake_download_asset),
             patch.object(cli, "extract_tar_zst", side_effect=fake_extract_tar),
             patch.object(cli, "extract_7z", side_effect=fake_extract_7z),
@@ -146,6 +147,17 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue((stage / "WinDev-ToolChains" / "clang" / "bin" / "clang.exe").is_file())
         self.assertTrue((self.source / "README.md").is_file())
         self.assertFalse((self.output / "Staging" / f".WinDev-ToolChains-{history['build_id']}.building").exists())
+
+    def test_minimal_build_skips_llvm_and_records_mode(self):
+        self.assertEqual(self._run_mocked_build(full=False), 0)
+        history = json.loads(next((self.output / "Build-Status").glob("WinDev-ToolChains-*.json")).read_text(encoding="utf-8"))
+        module = self.output / history["staging_path"] / "WinDev-ToolChains"
+        manifest = json.loads((module / "Build-Manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["build_mode"], "minimal")
+        self.assertNotIn("llvm", manifest["sources"])
+        self.assertTrue((module / "mingw64" / "bin" / "gcc.exe").is_file())
+        self.assertTrue((module / "msvc" / "setup_x64.bat").is_file())
+        self.assertFalse((module / "clang").exists())
 
     def test_explicit_license_opt_in_is_recorded(self):
         self.assertEqual(self._run_mocked_build(accept_license=True), 0)

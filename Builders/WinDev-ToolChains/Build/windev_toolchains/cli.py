@@ -17,7 +17,7 @@ from .build_state import (
 from .downloader import download_asset, download_script
 from .manifest import write_manifest
 from .msvc import build_portable_msvc
-from .release import discover_toolchains
+from .release import discover_llvm, discover_mingw
 from .validator import validate
 
 MODULE = "WinDev-ToolChains"
@@ -170,11 +170,11 @@ def run(args) -> int:
             raise RuntimeError("--accept-msvc-license applies only to the build action")
         if args.module_dir:
             module = args.module_dir.resolve()
-            result = validate(module)
+            result = validate(module, full=bool(getattr(args, "full", False)))
             result["module_root"] = str(module)
         else:
             build_id, module = get_latest_valid_build(output_root)
-            result = validate(module)
+            result = validate(module, full=bool(getattr(args, "full", False)))
             result["build_id"] = build_id
             result["module_root"] = str(module)
         print(json.dumps(result, indent=2))
@@ -194,9 +194,13 @@ def run(args) -> int:
         return 0
 
     if args.action == "plan":
-        llvm, mingw = discover_toolchains(config)
-        print("WinDev-ToolChains build plan (latest stable upstream releases)")
-        _format_asset(llvm)
+        mingw = discover_mingw(config)
+        llvm = discover_llvm(config) if args.full else None
+        print(f"WinDev-ToolChains build plan ({'full' if args.full else 'minimal'} mode)")
+        if llvm is None:
+            print("  LLVM/Clang: skipped (use --full to include)")
+        else:
+            _format_asset(llvm)
         _format_asset(mingw)
         print("  MSVC    : portable-msvc.py, Visual Studio channel", args.vs or msvc_config["visual_studio_channel"])
         print("  MSVC host/target: x64 / x64")
@@ -278,42 +282,36 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path, config: d
             logger=logger,
         )
 
-        # The larger compiler archives are discovered/downloaded only after the
-        # MSVC licence step has returned successfully.
-        logger.info("[2/4] Discovering, downloading and verifying LLVM and MinGW archives")
-        llvm, mingw = discover_toolchains(config)
-        logger.info("LLVM selected: %s (%s)", llvm.tag, llvm.version)
+        # MinGW is included in both modes; LLVM/Clang is full-mode only.
+        logger.info("[2/4] Discovering, downloading and verifying MinGW")
+        mingw = discover_mingw(config)
         logger.info("MinGW selected: %s (%s)", mingw.tag, mingw.version)
-        llvm_archive, llvm_hash, llvm_status = download_asset(llvm, downloads_root / "LLVM", logger)
         mingw_archive, mingw_hash, mingw_status = download_asset(mingw, downloads_root / "MinGW", logger)
-
-        logger.info("[3/4] Extracting LLVM and MinGW")
-        llvm_work = work_root / "llvm-extract"
-        extract_tar_zst(llvm_archive, llvm_work, repo_root, logger)
-        clang_executables = list(llvm_work.rglob("clang.exe"))
-        clang_roots = sorted({item.parent.parent for item in clang_executables if item.parent.name.lower() == "bin"})
-        if len(clang_roots) != 1:
-            raise RuntimeError(
-                f"Expected exactly one LLVM release root containing bin\\clang.exe; found {len(clang_roots)}"
-            )
-        move_directory_contents(clang_roots[0], module_stage / "clang")
-        shutil.rmtree(llvm_work, ignore_errors=True)
-
+        llvm = None
+        llvm_hash = llvm_status = None
+        if args.full:
+            logger.info("Discovering, downloading and verifying LLVM")
+            llvm = discover_llvm(config)
+            logger.info("LLVM selected: %s (%s)", llvm.tag, llvm.version)
+            llvm_archive, llvm_hash, llvm_status = download_asset(llvm, downloads_root / "LLVM", logger)
+            llvm_work = work_root / "llvm-extract"
+            extract_tar_zst(llvm_archive, llvm_work, repo_root, logger)
+            clang_executables = list(llvm_work.rglob("clang.exe"))
+            clang_roots = sorted({item.parent.parent for item in clang_executables if item.parent.name.lower() == "bin"})
+            if len(clang_roots) != 1:
+                raise RuntimeError(f"Expected exactly one LLVM release root containing bin\\clang.exe; found {len(clang_roots)}")
+            move_directory_contents(clang_roots[0], module_stage / "clang")
+            shutil.rmtree(llvm_work, ignore_errors=True)
+        else:
+            logger.info("LLVM/Clang skipped in minimal mode.")
         mingw_work = work_root / "mingw-extract"
         extract_7z(mingw_archive, mingw_work, repo_root, logger)
         mingw_root = find_single_directory(mingw_work, "mingw64")
         shutil.move(str(mingw_root), str(module_stage / "mingw64"))
         shutil.rmtree(mingw_work, ignore_errors=True)
-
-        logger.info("[4/4] Validating all compiler environments")
-        validation = validate(module_stage)
+        logger.info("[4/4] Validating selected compiler environments")
+        validation = validate(module_stage, full=args.full)
         sources = {
-            "llvm": {
-                "version": llvm.version, "release_tag": llvm.tag,
-                "release_url": llvm.release_url, "asset": llvm.asset_name,
-                "asset_url": llvm.asset_url, "sha256": llvm_hash,
-                "download_status": llvm_status, "published_at": llvm.published_at,
-            },
             "mingw": {
                 "version": mingw.version, "release_tag": mingw.tag,
                 "release_url": mingw.release_url, "asset": mingw.asset_name,
@@ -328,9 +326,15 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path, config: d
                 **msvc_options,
             },
         }
+        if llvm is not None:
+            sources["llvm"] = {"version": llvm.version, "release_tag": llvm.tag,
+                "release_url": llvm.release_url, "asset": llvm.asset_name,
+                "asset_url": llvm.asset_url, "sha256": llvm_hash,
+                "download_status": llvm_status, "published_at": llvm.published_at}
         manifest_path = write_manifest(
             module_stage, build_id, sources, validation,
             accept_msvc_license=args.accept_msvc_license,
+            build_mode="full" if args.full else "minimal",
         )
         logger.info("Manifest: %s", manifest_path)
 

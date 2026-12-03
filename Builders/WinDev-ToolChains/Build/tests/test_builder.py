@@ -118,8 +118,8 @@ class ValidationTests(unittest.TestCase):
     def test_missing_component_is_reported(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             module = Path(temporary)
-            with self.assertRaisesRegex(RuntimeError, "Clang compiler"):
-                validate(module)
+            with self.assertRaisesRegex(RuntimeError, "MinGW GCC compiler"):
+                validate(module, full=True)
 
     def test_expected_layout_and_version_probes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -158,7 +158,7 @@ class ValidationTests(unittest.TestCase):
                 stdout = "test compiler version"
 
             with patch("windev_toolchains.validator.subprocess.run", return_value=Completed()):
-                result = validate(module)
+                result = validate(module, full=True)
             self.assertTrue(result["validated"])
             self.assertEqual(result["msvc_toolset_versions"], ["14.52"])
             self.assertEqual(result["windows_sdk_versions"], ["28000"])

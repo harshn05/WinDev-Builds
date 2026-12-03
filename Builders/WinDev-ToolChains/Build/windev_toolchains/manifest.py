@@ -12,6 +12,7 @@ def write_manifest(
     validation: dict,
     *,
     accept_msvc_license: bool = False,
+    build_mode: str = "minimal",
 ) -> Path:
     manifest = {
         "schema_version": 1,
@@ -19,6 +20,7 @@ def write_manifest(
         "product": "WinDev-ToolChains",
         "build_id": build_id,
         "build_status": "completed",
+        "build_mode": build_mode,
         "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "created_utc": datetime.now(timezone.utc).isoformat(),
         "sources": sources,
