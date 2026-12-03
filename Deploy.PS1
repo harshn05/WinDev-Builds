@@ -88,9 +88,7 @@ $required = @(
     @{ Path = (Join-Path $MSYS2 'usr\bin\bash.exe'); Label = 'MSYS2 bash.exe' },
     @{ Path = (Join-Path $Python 'python\python.exe'); Label = 'WinPython interpreter' },
     @{ Path = (Join-Path $Python 'scripts\env.bat'); Label = 'WinPython environment script' },
-    @{ Path = (Join-Path $ToolChains 'clang\bin\clang.exe'); Label = 'Clang compiler' },
-    @{ Path = (Join-Path $ToolChains 'clang\bin\clang-cl.exe'); Label = 'Clang-CL compiler' },
-    @{ Path = (Join-Path $ToolChains 'clang\lib\libomp.lib'); Label = 'LLVM OpenMP library' },
+   
     @{ Path = (Join-Path $ToolChains 'mingw64\bin\gcc.exe'); Label = 'MinGW GCC compiler' },
     @{ Path = (Join-Path $ToolChains 'mingw64\bin\g++.exe'); Label = 'MinGW G++ compiler' },
     @{ Path = (Join-Path $ToolChains 'mingw64\mingwvars.bat'); Label = 'MinGW environment script' },
