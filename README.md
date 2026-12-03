@@ -86,7 +86,7 @@ The initial setup was manual: extract the official .NET SDK binary distribution 
 
 The important part was keeping the SDK and the project's dependencies together, making it possible to build MicrostructureStudio without repeatedly downloading packages.
 
-This later evolved into a dedicated builder capable of discovering the appropriate SDK release, restoring project dependencies, maintaining package caches, and producing a staged portable module.
+This later evolved into a dedicated builder with two build modes: a minimal SDK-only build and an optional full dependency workflow that restores project dependencies and maintains the portable NuGet package cache.
 
 A particularly useful milestone was successfully building and running MicrostructureStudio with the internet deliberately disconnected.
 
@@ -125,7 +125,7 @@ For the detailed history of each module, see its individual **Evolution.md**.
 - **Native launcher:** Lightweight C++ Win32 executable with terminal launcher scripts and icon embedded as resources.
 - **Independent builders:** Separate build, staging, validation, and maintenance workflows for each runtime module.
 
-The exact tools and package versions depend on the selected module build. Every completed builder output includes a manifest describing the resulting payload.
+The exact tools and package versions depend on the selected module build mode. Every completed builder output includes a manifest describing the resulting payload.
 
 ---
 
@@ -249,6 +249,22 @@ Windows Terminal is selected automatically if no selection is made within three 
 
 WinDev has independent builders for its five runtime modules.
 
+### Build modes: Minimal and Full
+
+**All five module builders use Minimal mode by default.** The `--full` flag explicitly opts into the complete package or toolchain workflow configured for that module.
+
+| Module | Default / Minimal | Full (`--full`) |
+|---|---|---|
+| **WinDev-Base** | Installs packages marked both enabled and required | Includes all enabled packages |
+| **WinDev-MSYS2** | Fresh MSYS2 installation, initialization, `/etc/profile` setup, and two system-update passes | Installs the configured package inventory and performs the additional full-mode integration and validation steps |
+| **WinDev-Python** | Matching WinPython `dot` distribution and pip upgrade; no additional pip packages | Matching WinPython `slim` distribution, pip upgrade, and configured pip packages |
+| **WinDev-ToolChains** | MinGW-w64, portable MSVC, and Windows SDK | Adds LLVM/Clang |
+| **WinDev-DotNet** | .NET SDK only; creates the NuGet directory layout without restoring or installing NuGet packages | Runs the project dependency workflow and populates the portable NuGet package cache |
+
+The meaning of **Full** is module-specific. It enables the additional components and operations defined by that module's builder; it does not mean that every module installs the same type or quantity of software.
+
+Build commands without `--full` always select Minimal mode. Add `--full` to both `plan` and `build` when you want to preview and produce the full module.
+
 ### Requirements
 
 - Windows x64.
@@ -266,16 +282,26 @@ Build Base first. It supplies shared utilities used by the other builders, inclu
 ```bat
 Builders\WinDev-Base\Build\Build.cmd plan
 Builders\WinDev-Base\Build\Build.cmd build
+
+Builders\WinDev-Base\Build\Build.cmd plan --full
+Builders\WinDev-Base\Build\Build.cmd build --full
 ```
+
+The default build installs packages marked both enabled and required in the package configuration. Use `--full` to include every enabled package.
 
 ### 2. Build WinDev-MSYS2
 
 ```bat
 Builders\WinDev-MSYS2\Build\Build.cmd plan
 Builders\WinDev-MSYS2\Build\Build.cmd build
+
+Builders\WinDev-MSYS2\Build\Build.cmd plan --full
+Builders\WinDev-MSYS2\Build\Build.cmd build --full
 ```
 
-Creates a fresh MSYS2 UCRT64 environment, installs the configured package inventory, applies the documented ITK/HDF5 compatibility patches, performs the MINC2 runtime DLL placement, and validates the completed module.
+The default build creates a fresh MSYS2 UCRT64 installation, initializes it, configures `/etc/profile`, and performs two system-update passes. It does not install the configured development package inventory.
+
+Full mode installs the configured package inventory and performs the additional integration and validation steps, including the documented ITK/HDF5 compatibility patches and MINC2 runtime DLL placement.
 
 The pacman package archive cache is retained separately to allow reuse across builds when package versions match.
 
@@ -284,9 +310,14 @@ The pacman package archive cache is retained separately to allow reuse across bu
 ```bat
 Builders\WinDev-Python\Build\Build.cmd plan
 Builders\WinDev-Python\Build\Build.cmd build
+
+Builders\WinDev-Python\Build\Build.cmd plan --full
+Builders\WinDev-Python\Build\Build.cmd build --full
 ```
 
-Discovers a compatible stable WinPython release, verifies its SHA-256 checksum, installs the configured packages using the staged WinPython interpreter, and validates the runtime.
+The builder discovers a compatible stable WinPython release and verifies its SHA-256 checksum.
+
+The default build selects the matching WinPython `dot` archive and upgrades pip without installing additional pip packages. Full mode selects the matching `slim` archive, upgrades pip, and installs the configured packages.
 
 It does not use MSYS2 Python for package installation.
 
@@ -295,16 +326,25 @@ It does not use MSYS2 Python for package installation.
 ```bat
 Builders\WinDev-ToolChains\Build\Build.cmd plan
 Builders\WinDev-ToolChains\Build\Build.cmd build
+
+Builders\WinDev-ToolChains\Build\Build.cmd plan --full
+Builders\WinDev-ToolChains\Build\Build.cmd build --full
 ```
 
-Assembles LLVM/Clang, MinGW-w64 UCRT, and portable MSVC with the Windows SDK.
+The default build assembles MinGW-w64 UCRT and portable MSVC with the Windows SDK. LLVM/Clang discovery, download, extraction, and validation are skipped in Minimal mode.
 
-Upstream release archives are checksum-verified before extraction.
+Full mode additionally discovers and installs LLVM/Clang. Upstream release archives are checksum-verified before extraction.
 
 The builder retains the upstream interactive Microsoft license prompt by default. An authorized operator who has reviewed the applicable terms can explicitly opt into unattended acceptance:
 
 ```bat
 Builders\WinDev-ToolChains\Build\Build.cmd build --accept-msvc-license
+```
+
+To include LLVM/Clang as well:
+
+```bat
+Builders\WinDev-ToolChains\Build\Build.cmd build --full --accept-msvc-license
 ```
 
 This option should only be used when the operator is authorized to accept the applicable Microsoft terms. See the [ToolChains documentation](WinDev-ToolChains/README.md) and [Builder documentation](Builders/WinDev-ToolChains/README.md).
@@ -314,11 +354,16 @@ This option should only be used when the operator is authorized to accept the ap
 ```bat
 Builders\WinDev-DotNet\Build\Build.cmd plan
 Builders\WinDev-DotNet\Build\Build.cmd build
+
+Builders\WinDev-DotNet\Build\Build.cmd plan --full
+Builders\WinDev-DotNet\Build\Build.cmd build --full
 ```
 
-The builder derives the .NET SDK release channel from the MicrostructureStudio project target framework, selects the latest stable compatible SDK, and creates a portable NuGet dependency cache.
+The builder derives the .NET SDK release channel from the MicrostructureStudio project target framework and selects the latest stable compatible SDK.
 
-It prefers a sibling local MicrostructureStudio checkout. The baseline project dependency graph and latest-stable dependency graph are retained without modifying the original project file.
+The default build installs only the .NET SDK. It creates the portable NuGet directory layout and configures the expected paths, but does not restore projects, update dependencies, or install NuGet packages. `NuGet/Packages` remains empty.
+
+Full mode performs the baseline and latest-stable dependency workflow and populates the portable NuGet package cache. It prefers a sibling local MicrostructureStudio checkout; the project file can also be selected explicitly with `--project-file`.
 
 ### Builder documentation
 
@@ -369,17 +414,17 @@ The original runtime source directory is not modified during a build.
 
 The general build lifecycle is:
 
-1. Resolve the configured upstream packages and versions.
+1. Resolve the upstream assets and components required by the selected build mode.
 2. Download and cache the required assets.
 3. Extract and assemble the runtime in an isolated work area.
-4. Apply module-specific configuration and integration steps.
-5. Validate the resulting runtime.
+4. Apply module-specific configuration and integration steps required by that mode.
+5. Validate the resulting runtime against the selected mode's requirements.
 6. Generate the build manifest and status information.
 7. Publish the validated result into a timestamped staging directory.
 
-Each module has its own implementation and validation rules.
+Each module has its own implementation and validation rules. Minimal and Full builds may have different payloads and validation requirements.
 
-`Build-Manifest.json` records relevant information about the resulting module, including package versions, upstream sources, checksums, and validation results where supported.
+`Build-Manifest.json` records relevant information about the resulting module, including package versions, upstream sources, checksums, selected build mode, and validation results where supported.
 
 ---
 
