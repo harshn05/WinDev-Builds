@@ -5,16 +5,49 @@ $ErrorActionPreference = 'Stop'
 # First run creates a baseline and assumes existing ISO/ZST files are current.
 
 $Root = $PSScriptRoot
-$Oscdimg = Join-Path $Root 'oscdimg.exe'
-$Zstd = Join-Path $Root 'zstd.exe'
+$RepoRoot = Split-Path -Parent $Root
+$StagingRoot = Join-Path $RepoRoot 'Build-Output\Staging'
+$Oscdimg = if ($env:WINDEV_OSCDIMG -and (Test-Path -LiteralPath $env:WINDEV_OSCDIMG -PathType Leaf)) {
+    $env:WINDEV_OSCDIMG
+} else {
+    Join-Path $Root 'oscdimg.exe'
+}
+$Zstd = if ($env:WINDEV_ZSTD -and (Test-Path -LiteralPath $env:WINDEV_ZSTD -PathType Leaf)) {
+    $env:WINDEV_ZSTD
+} else {
+    Join-Path $Root 'zstd.exe'
+}
 $ManifestDir = Join-Path $Root '.win-dev-manifests'
+$ReleaseDir = Join-Path $Root 'release'
+$LauncherSource = Join-Path $RepoRoot 'WinDevLauncherBuilder\WinDev.exe'
+$LauncherDestination = Join-Path $ReleaseDir 'WinDev.exe'
+$ChecksumFile = Join-Path $ReleaseDir 'checksum.txt'
 
+function Get-LatestStagedModule {
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$StagingDirectory
+    )
+
+    if (-not (Test-Path -LiteralPath $StagingDirectory -PathType Container)) {
+        return $null
+    }
+
+    $matches = @(
+        Get-ChildItem -LiteralPath $StagingDirectory -Directory -Filter "$Name-*" |
+        Sort-Object -Property Name -Descending
+    )
+
+    if ($matches.Count -eq 0) { return $null }
+    return $matches[0].FullName
+}
+ 
 $Modules = @(
     [pscustomobject]@{ Name = 'WinDev-Base';       Label = 'WinDev-Base' },
     [pscustomobject]@{ Name = 'WinDev-MSYS2';      Label = 'WinDev-MSYS2' },
     [pscustomobject]@{ Name = 'WinDev-Python';     Label = 'WinDev-Python' },
-	[pscustomobject]@{ Name = 'WinDev-ToolChains';     Label = 'WinDev-ToolChains' },
-    [pscustomobject]@{ Name = 'WinDev-DotNet'; Label = 'WinDev-DotNet' }
+    [pscustomobject]@{ Name = 'WinDev-ToolChains'; Label = 'WinDev-ToolChains' },
+    [pscustomobject]@{ Name = 'WinDev-DotNet';     Label = 'WinDev-DotNet' }
 )
 
 function Get-MetadataManifest {
@@ -44,6 +77,11 @@ function Test-Zstd {
 if (-not (Test-Path -LiteralPath $Oscdimg -PathType Leaf)) { throw "oscdimg.exe not found: $Oscdimg`nPlace oscdimg.exe beside this script or update `$Oscdimg to its full path." }
 if (-not (Test-Path -LiteralPath $Zstd -PathType Leaf)) { throw "zstd.exe not found: $Zstd" }
 New-Item -ItemType Directory -Force -Path $ManifestDir | Out-Null
+New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
+
+if (-not (Test-Path -LiteralPath $LauncherSource -PathType Leaf)) {
+    throw "WinDev launcher not found: $LauncherSource"
+}
 
 Write-Host ''
 Write-Host '==================================================' -ForegroundColor Cyan
@@ -57,14 +95,37 @@ $failed = $false
 $baselineCreated = $false
 $rebuilt = 0
 
+if (-not (Test-Path -LiteralPath $StagingRoot -PathType Container)) {
+    throw "Staging directory not found: $StagingRoot"
+}
+
+$BaseBuild = Get-LatestStagedModule -Name 'WinDev-Base' -StagingDirectory $StagingRoot
+if (-not $BaseBuild) {
+    throw "Required module WinDev-Base was not found in staging: $StagingRoot"
+}
+
+# A staging entry is a build wrapper. Package only its module payload directory,
+# not wrapper-level files such as Build-Status.json.
+$BaseSource = Join-Path $BaseBuild 'WinDev-Base'
+if (-not (Test-Path -LiteralPath $BaseSource -PathType Container)) {
+    throw "Required WinDev-Base payload folder not found: $BaseSource"
+}
+
+Write-Host "Staging: $StagingRoot"
+Write-Host "Required entry point: $BaseSource"
+Write-Host 'ISO contents: module payload only (staging metadata is excluded).'
+Write-Host 'Other modules are optional; missing modules will be skipped.'
+Write-Host ''
+
 foreach ($module in $Modules) {
     $name = $module.Name
-    $source = Join-Path $Root $name
-    $iso = Join-Path $Root "$name.iso"
+    $stagedBuild = Get-LatestStagedModule -Name $name -StagingDirectory $StagingRoot
+    $source = if ($stagedBuild) { Join-Path $stagedBuild $name } else { $null }
+    $iso = Join-Path $ReleaseDir "$name.iso"
     $zstFile = "$iso.zst"
     $manifest = Join-Path $ManifestDir "$name.json"
-    $tempIso = Join-Path $Root "$name.building.iso"
-    $tempZst = Join-Path $Root "$name.building.iso.zst"
+    $tempIso = Join-Path $ReleaseDir "$name.building.iso"
+    $tempZst = Join-Path $ReleaseDir "$name.building.iso.zst"
 
     Write-Host ''
     Write-Host '--------------------------------------------------' -ForegroundColor Cyan
@@ -72,8 +133,24 @@ foreach ($module in $Modules) {
     Write-Host '--------------------------------------------------' -ForegroundColor Cyan
 
     try {
-        if (-not (Test-Path -LiteralPath $source -PathType Container)) { throw "Source folder not found: $source" }
+        if (-not $stagedBuild) {
+            Write-Host "SKIPPED: $name has no staged build." -ForegroundColor Yellow
+            Remove-Item -LiteralPath $iso, $zstFile -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $manifest -Force -ErrorAction SilentlyContinue
+            continue
+        }
 
+        if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+            if ($name -eq 'WinDev-Base') {
+                throw "Required WinDev-Base payload folder not found: $source"
+            }
+            Write-Host "SKIPPED: $name payload folder is missing from its staged build: $source" -ForegroundColor Yellow
+            Remove-Item -LiteralPath $iso, $zstFile -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $manifest -Force -ErrorAction SilentlyContinue
+            continue
+        }
+
+        Write-Host "Source: $source"
         Write-Host 'Scanning file metadata...'
         $current = Get-MetadataManifest -Source $source
         $hasManifest = Test-Path -LiteralPath $manifest -PathType Leaf
@@ -81,7 +158,6 @@ foreach ($module in $Modules) {
         $zstExists = Test-Path -LiteralPath $zstFile -PathType Leaf
 
         if (-not $hasManifest -and $isoExists -and $zstExists) {
-            # The user has already created these outputs manually. Seed the baseline without rebuilding.
             Set-Content -LiteralPath $manifest -Value $current -Encoding UTF8
             Write-Host 'BASELINE CREATED: existing ISO/ZST retained (assumed current).' -ForegroundColor Yellow
             $baselineCreated = $true
@@ -91,7 +167,6 @@ foreach ($module in $Modules) {
         if ($hasManifest) {
             $previous = Get-Content -LiteralPath $manifest -Raw
             if ($current.Trim() -ceq $previous.Trim() -and $isoExists -and $zstExists) {
-                # Avoid a full archive test on every run; that would read the entire compressed file.
                 Write-Host 'UNCHANGED: ISO and ZST exist; skipping.' -ForegroundColor Green
                 continue
             }
@@ -121,7 +196,6 @@ foreach ($module in $Modules) {
         Write-Host '[3/3] Verifying compressed archive...'
         if (-not (Test-Zstd -Path $tempZst)) { throw "Zstandard integrity test failed for $name." }
 
-        # Publish only after the new ISO and ZST have been created and ZST verified.
         Move-Item -LiteralPath $tempIso -Destination $iso -Force
         Move-Item -LiteralPath $tempZst -Destination $zstFile -Force
         Set-Content -LiteralPath $manifest -Value $current -Encoding UTF8
@@ -138,9 +212,42 @@ foreach ($module in $Modules) {
         Write-Host "FAILED: $name" -ForegroundColor Red
         Write-Host $_.Exception.Message -ForegroundColor Red
         Remove-Item -LiteralPath $tempIso, $tempZst -Force -ErrorAction SilentlyContinue
-        # Keep the previous manifest so a failed build is retried next run.
     }
 }
+
+# Always refresh the launcher in the release directory, including when all
+# module archives were unchanged.
+Write-Host ''
+Write-Host 'Copying WinDev launcher...'
+Copy-Item -LiteralPath $LauncherSource -Destination $LauncherDestination -Force
+
+# Generate SHA-256 checksums for the launcher and every ISO/ZST file in release/.
+# Missing optional modules are intentionally omitted from this inventory.
+Write-Host 'Generating SHA-256 checksums...'
+$releaseFiles = @(
+    Get-ChildItem -LiteralPath $ReleaseDir -File |
+    Where-Object {
+        $_.Name -match '^(WinDev\.exe|WinDev-(Base|MSYS2|Python|ToolChains|DotNet)\.iso(\.zst)?)$'
+    } |
+    Sort-Object -Property Name
+)
+
+$moduleIsoFiles = @(
+    $releaseFiles | Where-Object { $_.Name -match '^WinDev-.*\.iso(\.zst)?$' }
+)
+if ($moduleIsoFiles.Count -eq 0) {
+    throw "No module ISO/ZST files were found in release directory: $ReleaseDir"
+}
+
+$checksumLines = [System.Collections.Generic.List[string]]::new()
+foreach ($file in $releaseFiles) {
+    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+    $checksumLines.Add("$hash  $($file.Name)")
+    Write-Host "SHA256: $($file.Name)"
+}
+[System.IO.File]::WriteAllLines($ChecksumFile, $checksumLines, [System.Text.Encoding]::ASCII)
+Write-Host "Checksum file: $ChecksumFile"
+Write-Host "Launcher: $LauncherDestination"
 
 Write-Host ''
 Write-Host '==================================================' -ForegroundColor Cyan
@@ -149,7 +256,7 @@ if ($rebuilt -eq 0 -and $baselineCreated) {
     Write-Host 'BASELINE INITIALIZED. No rebuild performed.' -ForegroundColor Yellow
     Write-Host 'Next run will rebuild only modules whose metadata changes.'
 } elseif ($rebuilt -eq 0) {
-    Write-Host 'ALL MODULES UNCHANGED. Nothing to rebuild.' -ForegroundColor Green
+    Write-Host 'NO MODULES REQUIRED A REBUILD.' -ForegroundColor Green
 } else {
     Write-Host "SUCCESS. Rebuilt $rebuilt module(s)." -ForegroundColor Green
 }

@@ -6,3 +6,12 @@ __pycache__/
 WinDev/
 /testit.cmd
 /Build-Output
+
+# WinDev Packager generated files
+/Packager/.tools/
+/Packager/.win-dev-manifests/
+/Packager/release/
+
+# Legacy local packaging tools
+/Packager/oscdimg.exe
+/Packager/zstd.exe
