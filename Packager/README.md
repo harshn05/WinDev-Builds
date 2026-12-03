@@ -1,131 +1,229 @@
 # WinDev Packager
 
-The WinDev Packager creates distributable ISO images and Zstandard-compressed ISO archives for the five WinDev runtime modules.
+The WinDev Packager creates distribution images for the runtime modules produced by the WinDev builders. It selects the latest available staged build for each module, creates an ISO image and a Zstandard-compressed archive, and assembles the release payload.
 
-It is a standalone packaging step. It operates on the prepared module directories inside `Packager/` and does not use the root-level `Deploy.ps1` staging-path configuration.
+The Packager is independent of the root-level `Deploy.ps1` workflow. `Deploy.ps1` prepares a local, path-based WinDev deployment; the Packager creates distributable release artifacts.
 
-## Contents
+## Overview
 
-| File | Purpose |
-|---|---|
-| `mkisozst-oscdimg.cmd` | Command prompt entry point for ISO creation and compression |
-| `mkisozst-oscdimg.ps1` | Packaging implementation, including incremental change detection |
-| `checkgen.cmd` | Generates SHA-256 checksums for the complete set of ISO and Zstandard outputs |
-| `oscdimg.exe` | Creates ISO images |
-| `zstd.exe` | Compresses ISO images using Zstandard |
+The packaging workflow is:
 
-## Expected directory layout
+1. Locate the latest staged build of each module under `Build-Output/Staging/`.
+2. Require `WinDev-Base`; process the other modules when their staged builds are available.
+3. Package only the module payload directory, excluding staging-level metadata such as `Build-Status.json`.
+4. Create an ISO and a `.iso.zst` archive for each available module.
+5. Copy `WinDev.exe` into the release directory.
+6. Generate SHA-256 checksums for the launcher and all generated module archives.
 
-Place the five prepared module directories directly inside `Packager/`:
+## Repository layout
 
 ```text
-Packager/
-├── WinDev-Base/
-├── WinDev-MSYS2/
-├── WinDev-Python/
-├── WinDev-ToolChains/
-├── WinDev-DotNet/
-├── mkisozst-oscdimg.cmd
-├── mkisozst-oscdimg.ps1
-├── checkgen.cmd
-├── oscdimg.exe
-└── zstd.exe
+WinDev-Builds/
+├── Build-Output/
+│   └── Staging/
+│       ├── WinDev-Base-<timestamp>/
+│       │   ├── WinDev-Base/
+│       │   └── Build-Status.json
+│       ├── WinDev-Python-<timestamp>/
+│       │   └── WinDev-Python/
+│       └── ...
+│
+├── WinDevLauncherBuilder/
+│   └── WinDev.exe
+│
+└── Packager/
+    ├── bootstrap.py
+    ├── mkisozst-oscdimg.cmd
+    ├── mkisozst-oscdimg.ps1
+    ├── checkgen.cmd
+    ├── .tools/                  # downloaded local tools; Git-ignored
+    ├── .win-dev-manifests/      # incremental build metadata; Git-ignored
+    └── release/                 # generated release payload; Git-ignored
 ```
 
-The module directories must contain the completed runtime builds you intend to distribute. The packager reads these directories as its input; it does not build or assemble the modules.
+Each timestamped staging directory is a build wrapper. The module payload is the child directory whose name matches the module name. The wrapper itself is not used as the ISO source.
 
-## Create the distribution archives
+## Requirements
 
-Run the following from a Command Prompt:
+- Windows
+- Python 3.10 or later
+- WinGet, supplied by Microsoft App Installer, when OSCDIMG is not already available
+- PowerShell
+- Access to download the required tools when they are not already installed
+
+The bootstrap prepares the external packaging tools automatically:
+
+| Tool | How it is obtained | Local handling |
+|---|---|---|
+| OSCDIMG | Installed through WinGet using package ID `Microsoft.OSCDIMG` | Uses the installed executable; it is not copied into the repository |
+| Zstandard CLI | Downloaded from the official `facebook/zstd` GitHub release | Extracted under `Packager/.tools/zstd/` |
+
+If OSCDIMG is already discoverable in `PATH`, a Windows ADK Deployment Tools location, or a common WinGet package location, the bootstrap reuses it. If WinGet is unavailable or installation fails, the bootstrap stops with an error.
+
+The Packager does not commit these third-party executables. Its `.tools/` directory is local and ignored by Git.
+
+## Run the Packager
+
+From the repository root, run:
+
+```cmd
+python Packager\bootstrap.py
+```
+
+The bootstrap checks for the required tools, installs or downloads anything missing, verifies that the executables can be found, and launches `mkisozst-oscdimg.ps1`.
+
+The lower-level command wrapper can also be used when the tools are already available:
 
 ```cmd
 Packager\mkisozst-oscdimg.cmd
 ```
 
-The command file launches the PowerShell implementation. For each module, the packager:
+The PowerShell script accepts executable paths from the bootstrap through the `WINDEV_OSCDIMG` and `WINDEV_ZSTD` environment variables. It retains a local `Packager/oscdimg.exe` and `Packager/zstd.exe` fallback for manual use.
 
-1. Creates an ISO image using `oscdimg.exe`.
-2. Compresses the ISO using Zstandard level 3.
-3. Tests the compressed archive with `zstd.exe -t`.
-4. Publishes the new ISO and `.iso.zst` output after the compression test succeeds.
+## Staged build selection
 
-The output files are written beside the corresponding module directories:
+The Packager reads from:
 
 ```text
-Packager/
-├── WinDev-Base.iso
-├── WinDev-Base.iso.zst
-├── WinDev-MSYS2.iso
-├── WinDev-MSYS2.iso.zst
-├── WinDev-Python.iso
-├── WinDev-Python.iso.zst
-├── WinDev-ToolChains.iso
-├── WinDev-ToolChains.iso.zst
-├── WinDev-DotNet.iso
-└── WinDev-DotNet.iso.zst
+Build-Output/Staging/
 ```
 
-Both formats are generated. The compressed `.iso.zst` files are the distribution files intended for the GitHub release section.
+For each module, it selects the latest matching timestamped directory using the directory name:
+
+```text
+WinDev-Base-<timestamp>/
+WinDev-MSYS2-<timestamp>/
+WinDev-Python-<timestamp>/
+WinDev-ToolChains-<timestamp>/
+WinDev-DotNet-<timestamp>/
+```
+
+The selected build must contain its corresponding payload directory, for example:
+
+```text
+Build-Output/Staging/
+└── WinDev-Base-20261203-205405-792824/
+    ├── WinDev-Base/       # ISO source
+    └── Build-Status.json  # not packaged
+```
+
+### Required and optional modules
+
+`WinDev-Base` is mandatory. If no staged Base build or no `WinDev-Base` payload directory is found, packaging stops with an error.
+
+The other modules are optional:
+
+- `WinDev-MSYS2`
+- `WinDev-Python`
+- `WinDev-ToolChains`
+- `WinDev-DotNet`
+
+When an optional module is absent, the script reports it as `SKIPPED` and does not create its ISO or `.iso.zst` archive. Any stale ISO/ZST pair and metadata manifest for that missing module are removed so the release directory does not accidentally retain artifacts from an older build.
+
+## Release output
+
+All distributable files are written to:
+
+```text
+Packager/release/
+├── WinDev.exe
+├── WinDev-Base.iso
+├── WinDev-Base.iso.zst
+├── WinDev-Python.iso
+├── WinDev-Python.iso.zst
+└── checksum.txt
+```
+
+The example shows a run where only Base and Python are available. The actual contents depend on the staged modules.
+
+For each available module, the Packager:
+
+1. Creates an ISO using OSCDIMG.
+2. Compresses the ISO using Zstandard level 3.
+3. Tests the compressed archive using `zstd -t`.
+4. Publishes the ISO and `.iso.zst` files only after the compressed archive passes the integrity test.
+
+Both ISO and compressed outputs are retained in `release/`. The `.iso.zst` files are the compressed distribution artifacts intended for the GitHub Releases page. The ISO files are also retained for users who prefer an uncompressed image.
+
+### Launcher
+
+The Packager copies:
+
+```text
+WinDevLauncherBuilder/WinDev.exe
+```
+
+to:
+
+```text
+Packager/release/WinDev.exe
+```
+
+The launcher is refreshed on every packaging run, even when all module archives are unchanged. The launcher source must exist; otherwise, the packaging script stops with an explicit error.
+
+`WinDev-Base` is the launcher entry point. Keep `WinDev.exe` alongside the module ISO files in the release payload.
+
+### SHA-256 checksums
+
+At the end of the packaging run, the script automatically creates:
+
+```text
+Packager/release/checksum.txt
+```
+
+The file contains a SHA-256 hash for:
+
+- `WinDev.exe`
+- Every module `.iso` file present in the release directory
+- Every module `.iso.zst` file present in the release directory
+
+Missing optional modules are simply absent from the checksum inventory. You do not need to run a separate checksum command after the normal bootstrap workflow.
+
+The standalone `checkgen.cmd` helper is retained for manual checksum generation. It follows the legacy all-modules workflow and expects both ISO and `.iso.zst` files for all five modules to be present. For optional-module packaging, rely on the automatic checksum generation in `mkisozst-oscdimg.ps1`.
 
 ## Incremental packaging
 
-The packager keeps one metadata manifest per module in `.win-dev-manifests/`. It compares each source directory with its previous manifest and rebuilds only when a change is detected or an expected output is missing.
+The Packager maintains one metadata manifest per module in:
 
-Change detection uses file metadata:
+```text
+Packager/.win-dev-manifests/
+```
+
+It compares the selected module payload with the previous manifest and rebuilds only when a change is detected or an expected output is missing.
+
+Change detection uses:
 
 - Relative file path
 - File size
 - Last-write time in UTC
 
-It does not calculate content hashes for source files. A file changed in a way that leaves all three metadata values unchanged may not be detected.
+It does not calculate content hashes for source files. A change that leaves all three metadata values unchanged may not be detected.
 
-### First run with existing archives
+The manifest is updated only after the ISO has been created, compressed, verified, and published successfully. A failed module build is therefore eligible for retry on the next run.
 
-When a module has no manifest but both its `.iso` and `.iso.zst` files already exist, the packager creates a baseline manifest and retains those archives, assuming they are current. It does not rebuild that module on that run.
+### Existing archives without a manifest
 
-Review this behavior before relying on pre-existing archives as release outputs. To force a fresh build, remove the relevant module manifest from `.win-dev-manifests/` and remove the corresponding existing ISO and `.iso.zst` files before running the packager.
+If a module has no manifest but both its ISO and `.iso.zst` files already exist in `release/`, the script creates a baseline manifest and retains the existing archives, assuming they are current. It does not rebuild that module during that run.
 
-## Generate SHA-256 checksums
-
-After all five modules have been packaged successfully, run:
-
-```cmd
-Packager\checkgen.cmd
-```
-
-The script requires all ten output files: one `.iso` and one `.iso.zst` for each module. It computes their SHA-256 hashes and writes the results to:
-
-```text
-Packager\checksum.txt
-```
-
-The checksum file is generated in a simple filename/hash format. Run the script again whenever any packaged output changes.
-
-## Run WinDev from the packaged distribution
-
-`WinDev.exe` is the runtime launcher. Copy the launcher built from `WinDevLauncherBuilder/WinDev.exe` into the distribution location, beside the extracted module directories or the module ISO files.
-
-`WinDev-Base` is the entry-point module and must be available as either an extracted directory or an ISO for the launcher to start. Keep the launcher and module payloads together in the expected layout when preparing the distribution.
-
-## Requirements
-
-- Windows
-- `oscdimg.exe` and `zstd.exe` in the `Packager/` directory
-- All five prepared WinDev module directories
-- PowerShell available on the system
+To force a rebuild, remove that module's manifest from `.win-dev-manifests/` and remove its existing ISO and `.iso.zst` files from `release/` before running the Packager.
 
 ## Release checklist
 
-Before publishing a distribution:
+Before publishing a release:
 
-- [ ] Confirm all five module directories contain the intended builds.
-- [ ] Run `mkisozst-oscdimg.cmd` and confirm it completes without errors.
-- [ ] Confirm all five `.iso.zst` files exist.
-- [ ] Run `checkgen.cmd` after packaging is complete.
-- [ ] Include `checksum.txt` with the release files.
-- [ ] Include `WinDev.exe` in the distribution layout.
-- [ ] Ensure the `WinDev-Base` entry point is available.
+- [ ] Confirm that the intended staged `WinDev-Base` build exists.
+- [ ] Confirm that any optional modules intended for this release have staged builds.
+- [ ] Run `python Packager\bootstrap.py` and confirm it completes without errors.
+- [ ] Confirm that `release/` contains `WinDev.exe`.
+- [ ] Confirm that each intended module has both `.iso` and `.iso.zst` outputs.
+- [ ] Confirm that `release/checksum.txt` was generated.
+- [ ] Verify that the release assets and checksum file correspond to the same packaging run.
+- [ ] Upload the intended `.iso.zst` files, `WinDev.exe`, and `checksum.txt` to the GitHub Release. Retain or publish the `.iso` files as appropriate.
 
----
+## Separation of responsibilities
 
-The Packager is responsible only for creating distribution images and checksums. Building the runtime modules and preparing the local path-based deployment are separate steps.
+- **Builders** create the runtime module builds in `Build-Output/Staging/`.
+- **Deploy** prepares a local path-based deployment by configuring references to staged modules.
+- **Packager** converts staged module payloads into ISO and Zstandard distribution artifacts and assembles the release directory.
+
+The Packager does not build the runtime modules and does not modify the staging directories.
