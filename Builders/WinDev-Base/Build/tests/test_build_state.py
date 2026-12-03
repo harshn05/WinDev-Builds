@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,9 @@ from windev_build.build_state import (
 
 
 class BuildStateTests(unittest.TestCase):
+    def test_build_id_uses_sortable_microsecond_format(self):
+        self.assertIsNotNone(re.fullmatch(r"\d{8}-\d{6}-\d{6}", new_build_id()))
+
     def test_lock_rejects_second_owner(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

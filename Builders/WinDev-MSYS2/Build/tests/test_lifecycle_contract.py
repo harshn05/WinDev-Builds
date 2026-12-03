@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ BUILD = Path(__file__).resolve().parents[1]
 if str(BUILD) not in sys.path:
     sys.path.insert(0, str(BUILD))
 
+from windev_msys2.cli import _new_build_id
 from windev_msys2.build_state import (
     BuildLock, BuildLockError, clean_incomplete_builds, write_build_status,
     write_staging_status,
@@ -18,6 +20,10 @@ from windev_msys2.manifest import write_manifest
 
 
 class LifecycleContractTests(unittest.TestCase):
+    def test_build_id_uses_sortable_microsecond_format(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.assertIsNotNone(re.fullmatch(r"\d{8}-\d{6}-\d{6}", _new_build_id(Path(temporary))))
+
     def test_history_status_matches_phase1_schema(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

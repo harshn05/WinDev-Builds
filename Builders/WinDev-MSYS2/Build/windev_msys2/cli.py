@@ -28,7 +28,7 @@ def _find_repo_root(explicit: Path) -> Path:
 
 
 def _new_build_id(output_root: Path) -> str:
-    base = datetime.now().strftime("%Y%m%d-%H%M%S")
+    base = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
     candidate, suffix = base, 1
     while (
         (output_root / "Staging" / f"WinDev-MSYS2-{candidate}").exists()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,9 +13,13 @@ if str(BUILD_DIR) not in sys.path:
     sys.path.insert(0, str(BUILD_DIR))
 
 from windev_dotnet import lifecycle
+from windev_dotnet.manifest import new_build_id
 
 
 class LifecycleContractTests(unittest.TestCase):
+    def test_build_id_uses_sortable_microsecond_format(self):
+        self.assertIsNotNone(re.fullmatch(r"\d{8}-\d{6}-\d{6}", new_build_id()))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

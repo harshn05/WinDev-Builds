@@ -31,4 +31,4 @@ def write_json_atomic(path: Path, data: dict[str, Any]) -> None:
 
 
 def new_build_id() -> str:
-    return datetime.now().strftime("%Y%m%d-%H%M%S")
+    return datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")

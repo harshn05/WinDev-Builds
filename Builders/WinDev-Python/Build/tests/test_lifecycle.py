@@ -2,17 +2,31 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+BUILD_DIR = Path(__file__).resolve().parents[1]
+if str(BUILD_DIR) not in sys.path:
+    sys.path.insert(0, str(BUILD_DIR))
+
 from windev_python import cli
-from windev_python.build_state import BuildLock, BuildLockError, clean_incomplete_builds, write_build_status
+from windev_python.build_state import (
+    BuildLock,
+    BuildLockError,
+    clean_incomplete_builds,
+    write_build_status,
+)
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_build_id_uses_sortable_microsecond_format(self):
+        self.assertIsNotNone(re.fullmatch(r"\d{8}-\d{6}-\d{6}", cli._new_build_id(self.output)))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)

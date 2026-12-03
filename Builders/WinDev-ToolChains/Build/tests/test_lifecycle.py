@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import logging
 import tempfile
 import unittest
@@ -19,6 +20,9 @@ from windev_toolchains.build_state import BuildLock, BuildLockError, clean_incom
 
 
 class LifecycleTests(unittest.TestCase):
+    def test_build_id_uses_sortable_microsecond_format(self):
+        self.assertIsNotNone(re.fullmatch(r"\d{8}-\d{6}-\d{6}", cli.new_build_id()))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
