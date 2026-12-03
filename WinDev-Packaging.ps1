@@ -92,6 +92,13 @@ function Publish-WinDevArchivePair {
     $zstExisted = Test-Path -LiteralPath $ZstDestination -PathType Leaf
     $rollbackErrors = New-Object System.Collections.Generic.List[string]
     $success = $false
+	if (Test-Path -LiteralPath $IsoDestination -PathType Container) {
+		throw "ISO destination exists as a directory: $IsoDestination"
+	}
+
+	if (Test-Path -LiteralPath $ZstDestination -PathType Container) {
+		throw "ZST destination exists as a directory: $ZstDestination"
+	}
 
     try {
         if ($isoExisted) { & $CopyOperation $IsoDestination $isoBackup }
@@ -215,8 +222,9 @@ function Invoke-WinDevPackaging {
         $iso = Join-Path $Root "$name.iso"
         $zstFile = "$iso.zst"
         $manifest = Join-Path $ManifestDir "$name.json"
-        $tempIso = Join-Path $Root "$name.building.iso"
-        $tempZst = Join-Path $Root "$name.building.iso.zst"
+        $buildToken = [guid]::NewGuid().ToString('N')
+		$tempIso = Join-Path $Root "$name.$buildToken.building.iso"
+		$tempZst = Join-Path $Root "$name.$buildToken.building.iso.zst"
 
         try {
             $current = Get-WinDevPackagingMetadata -Source $source

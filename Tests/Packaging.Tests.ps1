@@ -273,6 +273,57 @@ try {
     Assert-True ((Get-FileSha256 $oldManifest2) -ceq $manifestHash2) 'Old metadata baseline must remain unchanged after archive publication failure.'
     Assert-True (@(Get-ChildItem -LiteralPath $publishRoot -Force -File | Where-Object { $_.Name -match '\.(tmp|bak)$' }).Count -eq 0) 'Successful archive rollback must clean temporary and backup files.'
 
+
+    # 6. Existing ISO destination directory must be rejected.
+    $directoryTestRoot = Join-Path $root 'destination-directory-tests'
+    New-Item -ItemType Directory -Force -Path $directoryTestRoot | Out-Null
+
+    $isoDirectoryCase = Join-Path $directoryTestRoot 'iso-directory'
+    New-Item -ItemType Directory -Force -Path $isoDirectoryCase | Out-Null
+
+    $tempIso = Join-Path $isoDirectoryCase 'source.iso'
+    $tempZst = Join-Path $isoDirectoryCase 'source.iso.zst'
+    $isoDestination = Join-Path $isoDirectoryCase 'WinDev-Base.iso'
+    $zstDestination = Join-Path $isoDirectoryCase 'WinDev-Base.iso.zst'
+
+    [System.IO.File]::WriteAllText($tempIso, 'temporary-iso')
+    [System.IO.File]::WriteAllText($tempZst, 'temporary-zst')
+    New-Item -ItemType Directory -Force -Path $isoDestination | Out-Null
+
+    Assert-Throws {
+        Publish-WinDevArchivePair `
+            -TemporaryIso $tempIso `
+            -TemporaryZst $tempZst `
+            -IsoDestination $isoDestination `
+            -ZstDestination $zstDestination
+    } 'ISO destination directory must be rejected.'
+
+    Assert-True (Test-Path -LiteralPath $tempIso -PathType Leaf) 'Temporary ISO must remain untouched.'
+    Assert-True (Test-Path -LiteralPath $tempZst -PathType Leaf) 'Temporary ZST must remain untouched.'
+
+    # 7. Existing ZST destination directory must be rejected.
+    $zstDirectoryCase = Join-Path $directoryTestRoot 'zst-directory'
+    New-Item -ItemType Directory -Force -Path $zstDirectoryCase | Out-Null
+
+    $tempIso = Join-Path $zstDirectoryCase 'source.iso'
+    $tempZst = Join-Path $zstDirectoryCase 'source.iso.zst'
+    $isoDestination = Join-Path $zstDirectoryCase 'WinDev-Base.iso'
+    $zstDestination = Join-Path $zstDirectoryCase 'WinDev-Base.iso.zst'
+
+    [System.IO.File]::WriteAllText($tempIso, 'temporary-iso')
+    [System.IO.File]::WriteAllText($tempZst, 'temporary-zst')
+    New-Item -ItemType Directory -Force -Path $zstDestination | Out-Null
+
+    Assert-Throws {
+        Publish-WinDevArchivePair `
+            -TemporaryIso $tempIso `
+            -TemporaryZst $tempZst `
+            -IsoDestination $isoDestination `
+            -ZstDestination $zstDestination
+    } 'ZST destination directory must be rejected.'
+
+    Assert-True (Test-Path -LiteralPath $tempIso -PathType Leaf) 'Temporary ISO must remain untouched.'
+    Assert-True (Test-Path -LiteralPath $tempZst -PathType Leaf) 'Temporary ZST must remain untouched.'
     Write-Host 'WinDev packaging mocked integration tests passed.' -ForegroundColor Green
 }
 finally {
