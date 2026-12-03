@@ -3,7 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 import subprocess
 
-REQUIRED_LAUNCHERS = [
+
+FULL_REQUIRED_LAUNCHERS = [
     "IDLE (Python GUI).exe",
     "Jupyter Lab.exe",
     "Jupyter Notebook.exe",
@@ -15,12 +16,22 @@ REQUIRED_LAUNCHERS = [
     "WinPython Interpreter.exe",
     "WinPython Powershell Prompt.exe",
 ]
-REQUIRED_DIRECTORIES = ["notebooks", "python", "scripts", "t", "wheelhouse"]
+FULL_REQUIRED_DIRECTORIES = ["notebooks", "python", "scripts", "t", "wheelhouse"]
+MINIMAL_REQUIRED_DIRECTORIES = ["python", "scripts"]
 
 
-def validate(module_root: Path, expected_python_minor: int = 14) -> dict:
-    missing_files = [name for name in REQUIRED_LAUNCHERS if not (module_root / name).is_file()]
-    missing_dirs = [name for name in REQUIRED_DIRECTORIES if not (module_root / name).is_dir()]
+def validate(
+    module_root: Path,
+    expected_python_version: tuple[int, int, int] | str,
+    build_mode: str = "full",
+) -> dict:
+    if build_mode not in {"minimal", "full"}:
+        raise ValueError(f"Unknown WinDev-Python build mode: {build_mode!r}")
+
+    required_files = FULL_REQUIRED_LAUNCHERS if build_mode == "full" else []
+    required_dirs = FULL_REQUIRED_DIRECTORIES if build_mode == "full" else MINIMAL_REQUIRED_DIRECTORIES
+    missing_files = [name for name in required_files if not (module_root / name).is_file()]
+    missing_dirs = [name for name in required_dirs if not (module_root / name).is_dir()]
     python = module_root / "python" / "python.exe"
     if not python.is_file():
         missing_files.append("python/python.exe")
@@ -29,24 +40,29 @@ def validate(module_root: Path, expected_python_minor: int = 14) -> dict:
         missing_files.append("scripts/env.bat")
     if missing_files or missing_dirs:
         raise RuntimeError(
-            "WinPython layout validation failed. Missing files: "
+            f"WinPython {build_mode} layout validation failed. Missing files: "
             + (", ".join(missing_files) or "none")
             + "; missing directories: "
             + (", ".join(missing_dirs) or "none")
         )
+
     version_text = subprocess.check_output(
         [str(python), "-c", "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}')"],
         text=True, stderr=subprocess.STDOUT,
     ).strip()
-    major, minor, *_ = (int(part) for part in version_text.split("."))
-    if major != 3 or minor != expected_python_minor:
+    expected = (
+        ".".join(map(str, expected_python_version))
+        if not isinstance(expected_python_version, str)
+        else expected_python_version
+    )
+    if version_text != expected:
         raise RuntimeError(
-            f"Python runtime {version_text} is incompatible with the existing WinDev-Base launcher contract; "
-            f"expected Python 3.{expected_python_minor}.x"
+            f"WinPython runtime {version_text} does not match the MSYS2 UCRT64 Python version {expected}"
         )
     return {
+        "build_mode": build_mode,
         "python_executable": str(python),
         "python_version": version_text,
-        "launchers": len(REQUIRED_LAUNCHERS),
-        "directories": REQUIRED_DIRECTORIES,
+        "launchers": len(required_files),
+        "directories": required_dirs,
     }

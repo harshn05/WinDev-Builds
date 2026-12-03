@@ -37,13 +37,14 @@ class LifecycleTests(unittest.TestCase):
         self.output = self.root / "output"
         self.runtime = {
             "build": {"source_directory": "WinDev-Python", "output_directory": "Build-Output"},
-            "compatibility": {"python_major": 3, "python_minor": 14},
+            "msys2": {"package_name": "mingw-w64-ucrt-x86_64-python", "package_url": "https://invalid.example/msys2-python"},
             "discovery": {"api_url": "https://invalid.example/releases", "checksum_inventory_url": "https://invalid.example/hashes"},
         }
         self.packages = ["mayavi", "pyvista"]
+        self.msys2_package = SimpleNamespace(name="mingw-w64-ucrt-x86_64-python", package_version="3.14.1-1", python_version=(3, 14, 1))
         self.release = SimpleNamespace(
             name="WinPython test", tag="test-tag", version="3.14.1.0",
-            python_version=(3, 14, 1), archive_name="WinPython-test.7z",
+            python_version=(3, 14, 1), variant="dot", archive_format="zip", archive_name="WinPython-test.zip",
             archive_url="https://invalid.example/WinPython-test.7z", sha256="a" * 64,
             published_at="2026-01-01T00:00:00Z", release_url="https://invalid.example/release",
         )
@@ -51,8 +52,8 @@ class LifecycleTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def _run_mocked_build(self, fail_at=None):
-        args = argparse.Namespace(action="build", repo_root=self.repo, output_root=self.output, keep_work=False)
+    def _run_mocked_build(self, fail_at=None, full=False):
+        args = argparse.Namespace(action="build", repo_root=self.repo, output_root=self.output, keep_work=False, full=full)
 
         def fake_download(url, archive, digest, logger):
             archive.parent.mkdir(parents=True, exist_ok=True)
@@ -80,15 +81,15 @@ class LifecycleTests(unittest.TestCase):
         def fake_check_output(command, **kwargs):
             return "pip 99.0 from test" if "pip" in command else "Python 3.14.1"
 
-        def fake_validate(module_root, expected_python_minor):
+        def fake_validate(module_root, expected_python_version, build_mode):
             if fail_at == "validate":
                 raise RuntimeError("injected validation failure")
             return {"python_version": "3.14.1"}
 
         with patch.object(cli, "_load_config", return_value=(self.runtime, self.packages)), \
-             patch.object(cli, "_discover", return_value=self.release), \
+             patch.object(cli, "_discover", return_value=(self.msys2_package, self.release)), \
              patch.object(cli, "download_verified", side_effect=fake_download), \
-             patch.object(cli, "extract_7z", side_effect=fake_extract), \
+             patch.object(cli, "extract_archive", side_effect=fake_extract), \
              patch.object(cli, "normalize_winpython", side_effect=fake_normalize), \
              patch.object(cli.subprocess, "run", side_effect=fake_run), \
              patch.object(cli.subprocess, "check_output", side_effect=fake_check_output), \
@@ -110,8 +111,21 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(manifest["schema_version"], 1)
         self.assertEqual(manifest["build_id"], history["build_id"])
         self.assertEqual(manifest["build_status"], "completed")
+        self.assertEqual(manifest["build_mode"], "minimal")
+        self.assertEqual(manifest["installed_packages"], [])
+        self.assertEqual(manifest["runtime"]["msys2_package_version"], "3.14.1-1")
+        self.assertEqual(manifest["runtime"]["variant"], "dot")
         self.assertFalse((self.output / "Staging" / f".WinDev-Python-{history['build_id']}.building").exists())
         self.assertTrue((self.source / "README.txt").is_file())
+
+    def test_full_build_installs_configured_packages(self):
+        self.assertEqual(self._run_mocked_build(full=True), 0)
+        history_file = next((self.output / "Build-Status").glob("WinDev-Python-*.json"))
+        history = json.loads(history_file.read_text(encoding="utf-8"))
+        stage = self.output / history["staging_path"]
+        manifest = json.loads((stage / "WinDev-Python" / "Build-Manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["build_mode"], "full")
+        self.assertEqual(manifest["installed_packages"], self.packages)
 
     def test_failed_build_records_failure_and_removes_candidate(self):
         with self.assertRaisesRegex(RuntimeError, "injected package installation failure"):
@@ -209,7 +223,8 @@ class LifecycleTests(unittest.TestCase):
         module = stage / "WinDev-Python"
         module.mkdir(parents=True)
         (module / "Build-Manifest.json").write_text(json.dumps({
-            "schema_version": 1, "module": "WinDev-Python",
+            "schema_version": 1, "module": "WinDev-Python", "build_mode": "minimal",
+            "runtime": {"python_version": "3.14.10"},
             "build_id": build_id, "build_status": "completed",
         }), encoding="utf-8")
         write_build_status(
@@ -223,7 +238,7 @@ class LifecycleTests(unittest.TestCase):
 
     def test_validate_uses_latest_completed_staged_runtime_not_source(self):
         module = self._write_completed_fixture("20261202-120000-000001")
-        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False)
+        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False, full=False)
         with patch.object(cli, "_load_config", return_value=(self.runtime, self.packages)), \
              patch.object(cli, "validate", return_value={"python_version": "3.14.10"}) as validator:
             self.assertEqual(cli.run(args), 0)
@@ -237,14 +252,14 @@ class LifecycleTests(unittest.TestCase):
             self.output, newer_id, "failed",
             started_at_utc="2026-12-02T12:00:01Z",
         )
-        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False)
+        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False, full=False)
         with patch.object(cli, "_load_config", return_value=(self.runtime, self.packages)), \
              patch.object(cli, "validate", return_value={"python_version": "3.14.10"}) as validator:
             self.assertEqual(cli.run(args), 0)
         self.assertEqual(Path(validator.call_args.args[0]), older_module)
 
     def test_validate_fails_clearly_when_no_completed_runtime_exists(self):
-        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False)
+        args = argparse.Namespace(action="validate", repo_root=self.repo, output_root=self.output, keep_work=False, full=False)
         with patch.object(cli, "_load_config", return_value=(self.runtime, self.packages)):
             with self.assertRaisesRegex(RuntimeError, "Run Build.cmd build first"):
                 cli.run(args)

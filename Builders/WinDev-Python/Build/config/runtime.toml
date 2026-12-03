@@ -4,15 +4,11 @@ api_url = "https://api.github.com/repos/winpython/winpython/releases?per_page=10
 checksum_inventory_url = "https://raw.githubusercontent.com/winpython/winpython.github.io/master/md5_sha1.txt"
 channel = "stable"
 architecture = "64"
-variant = "slim"
-archive_format = "7z"
 
-# WinDev-Base/_Toolchains/loadenv_WinPython.cmd currently expects python314.lib
-# and PYTHON_VERSION=314. Keep the release line compatible until that contract
-# is deliberately revised. The patch/build release is always discovered live.
-[compatibility]
-python_major = 3
-python_minor = 14
+[msys2]
+package_name = "mingw-w64-ucrt-x86_64-python"
+package_url = "https://packages.msys2.org/packages/mingw-w64-ucrt-x86_64-python"
+repository = "ucrt64"
 
 [build]
 module_name = "WinDev-Python"

@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import zipfile
 from pathlib import Path
 
 
@@ -26,15 +27,22 @@ def find_7zip(repo_root: Path) -> str:
     )
 
 
-def extract_7z(archive: Path, destination: Path, repo_root: Path, logger) -> None:
+def extract_archive(archive: Path, destination: Path, repo_root: Path, logger) -> None:
     destination.mkdir(parents=True, exist_ok=True)
+    if archive.suffix.lower() == ".zip":
+        logger.info("Extracting WinPython ZIP archive with Python zipfile")
+        with zipfile.ZipFile(archive) as package:
+            package.extractall(destination)
+        return
+    if archive.suffix.lower() != ".7z":
+        raise RuntimeError(f"Unsupported WinPython archive format: {archive.name}")
     seven_zip = find_7zip(repo_root)
     command = [seven_zip, "x", str(archive), f"-o{destination}", "-y", "-bd"]
-    logger.info("Extracting WinPython archive with %s", seven_zip)
+    logger.info("Extracting WinPython 7z archive with %s", seven_zip)
     completed = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
     if completed.returncode != 0:
-        tail = "\n".join((completed.stdout or "").splitlines()[-30:])
-        raise RuntimeError(f"7-Zip extraction failed (exit {completed.returncode}).\n{tail}")
+        tail = "\\n".join((completed.stdout or "").splitlines()[-30:])
+        raise RuntimeError(f"7-Zip extraction failed (exit {completed.returncode}).\\n{tail}")
 
 
 def normalize_winpython(extracted: Path, destination: Path, logger) -> Path:

@@ -20,6 +20,7 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--keep-work", action="store_true", help="Keep extracted build work files")
+    parser.add_argument("--full", action="store_true", help="Build the full WinPython slim environment")
     args = parser.parse_args()
     try:
         return run(args)

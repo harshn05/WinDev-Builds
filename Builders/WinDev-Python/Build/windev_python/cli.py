@@ -7,13 +7,14 @@ import subprocess
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from .archive import extract_7z, normalize_winpython
+from .archive import extract_archive, normalize_winpython
 from .build_state import (
     BuildLock, cleanup_build_artifacts, clean_incomplete_builds,
     write_build_status, write_staging_status,
 )
 from .download import download_verified
 from .manifest import write_manifest
+from .msys2 import discover_python_package
 from .release import discover_latest
 from .validator import validate
 
@@ -70,14 +71,20 @@ def _new_build_id(output_root: Path) -> str:
     return candidate
 
 
-def _discover(runtime_config):
-    compatibility = runtime_config["compatibility"]
-    return discover_latest(
-        runtime_config["discovery"]["api_url"],
-        int(compatibility["python_major"]),
-        int(compatibility["python_minor"]),
-        runtime_config["discovery"].get("checksum_inventory_url"),
+def _discover(runtime_config, build_mode: str):
+    discovery = runtime_config["discovery"]
+    msys2_config = runtime_config["msys2"]
+    msys2_package = discover_python_package(
+        msys2_config["package_name"], msys2_config["package_url"]
     )
+    variant = "slim" if build_mode == "full" else "dot"
+    release = discover_latest(
+        discovery["api_url"],
+        msys2_package.python_version,
+        variant,
+        discovery.get("checksum_inventory_url"),
+    )
+    return msys2_package, release
 
 
 def _safe_relative_path(output_root: Path, value: str) -> Path:
@@ -165,25 +172,33 @@ def run(args) -> int:
     runtime_config, packages = _load_config(build_dir)
     source = repo_root / runtime_config["build"]["source_directory"]
     output_root = (args.output_root or (repo_root / runtime_config["build"]["output_directory"])).resolve()
-    compatibility = runtime_config["compatibility"]
 
     if args.action == "plan":
-        release = _discover(runtime_config)
-        print("WinDev-Python runtime plan (live upstream discovery)")
+        build_mode = "full" if getattr(args, "full", False) else "minimal"
+        msys2_package, release = _discover(runtime_config, build_mode)
+        print("WinDev-Python runtime plan (live MSYS2 + WinPython discovery)")
+        print(f"  Build mode        : {build_mode}")
+        print(f"  MSYS2 package     : {runtime_config['msys2']['package_name']}")
+        print(f"  MSYS2 Python      : {'.'.join(map(str, msys2_package.python_version))} (package {msys2_package.package_version})")
         print(f"  WinPython release : {release.name}")
-        print(f"  Release tag       : {release.tag}")
         print(f"  WinPython build   : {release.version}")
-        print(f"  Python runtime    : {'.'.join(map(str, release.python_version))}")
+        print(f"  Variant           : {release.variant}")
         print(f"  Archive           : {release.archive_name}")
         print(f"  SHA-256           : {release.sha256}")
         print(f"  Release URL       : {release.release_url}")
-        print("  Required packages : " + ", ".join(packages))
-        print("  Runtime version is discovered on every build; no patch release is pinned.")
+        if build_mode == "full":
+            print("  Pip packages      : " + ", ".join(packages))
+        else:
+            print("  Pip packages      : none (pip upgrade only)")
+        print("  Python version is resolved from the current MSYS2 UCRT64 repository.")
         return 0
 
     if args.action == "validate":
         build_id, module_root = get_latest_valid_build(output_root)
-        result = validate(module_root, int(compatibility["python_minor"]))
+        manifest = json.loads((module_root / "Build-Manifest.json").read_text(encoding="utf-8"))
+        build_mode = manifest.get("build_mode", "full")
+        expected_version = manifest["runtime"]["python_version"]
+        result = validate(module_root, expected_version, build_mode)
         result["build_id"] = build_id
         result["module_root"] = str(module_root)
         print(json.dumps(result, indent=2))
@@ -204,11 +219,13 @@ def run(args) -> int:
         raise RuntimeError(f"WinDev-Python source directory not found: {source}")
 
     with BuildLock(output_root):
-        return _run_build(args, repo_root, source, output_root, runtime_config, packages, compatibility)
+        return _run_build(args, repo_root, source, output_root, runtime_config, packages)
 
 
 def _run_build(args, repo_root: Path, source: Path, output_root: Path,
-               runtime_config: dict, packages: list[str], compatibility: dict) -> int:
+               runtime_config: dict, packages: list[str]) -> int:
+    build_mode = "full" if getattr(args, "full", False) else "minimal"
+    selected_packages = packages if build_mode == "full" else []
     build_id = _new_build_id(output_root)
     started_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     downloads = output_root / "Downloads" / "WinPython"
@@ -235,12 +252,13 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path,
         logger.info("Temporary staging: %s", temporary_stage)
         logger.info("Final staging: %s", final_stage)
 
-        release = _discover(runtime_config)
-        logger.info("Selected upstream release: %s (%s)", release.name, release.version)
+        msys2_package, release = _discover(runtime_config, build_mode)
+        logger.info("MSYS2 UCRT64 Python package: %s %s", msys2_package.name, msys2_package.package_version)
+        logger.info("Selected WinPython %s release: %s (%s)", release.variant, release.name, release.version)
         archive = downloads / release.archive_name
         download_status, _digest = download_verified(release.archive_url, archive, release.sha256, logger)
         extracted = work_parent / "extracted"
-        extract_7z(archive, extracted, repo_root, logger)
+        extract_archive(archive, extracted, repo_root, logger)
 
         temporary_stage.mkdir(parents=True, exist_ok=False)
         shutil.copytree(source, module_stage)
@@ -248,8 +266,11 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path,
 
         logger.info("Upgrading pip in the staged WinPython interpreter")
         subprocess.run([str(python_exe), "-m", "pip", "install", "--upgrade", "pip"], check=True)
-        logger.info("Installing required WinDev-Python packages: %s", ", ".join(packages))
-        subprocess.run([str(python_exe), "-m", "pip", "install", *packages], check=True)
+        if selected_packages:
+            logger.info("Installing required WinDev-Python packages: %s", ", ".join(selected_packages))
+            subprocess.run([str(python_exe), "-m", "pip", "install", *selected_packages], check=True)
+        else:
+            logger.info("Minimal mode: skipping all additional pip package installations")
         pip_version = subprocess.check_output(
             [str(python_exe), "-m", "pip", "--version"], text=True, stderr=subprocess.STDOUT
         ).strip()
@@ -257,8 +278,11 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path,
             [str(python_exe), "--version"], text=True, stderr=subprocess.STDOUT
         ).strip()
         logger.info("Runtime verification: %s", python_version)
-        validate(module_stage, int(compatibility["python_minor"]))
-        manifest = write_manifest(module_stage, build_id, release, download_status, packages, pip_version)
+        validate(module_stage, msys2_package.python_version, build_mode)
+        manifest = write_manifest(
+            module_stage, build_id, msys2_package, release, download_status,
+            build_mode, selected_packages, pip_version,
+        )
         logger.info("Manifest: %s", manifest)
 
         write_staging_status(temporary_stage, build_id)
