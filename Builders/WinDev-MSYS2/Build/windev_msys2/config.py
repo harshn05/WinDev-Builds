@@ -12,6 +12,7 @@ def load_config(path: Path) -> dict:
     build = data.get("build", {})
     packages = data.get("packages", {}).get("names", [])
     validation = data.get("validation", {}).get("required_paths", [])
+    minimal_validation = data.get("validation", {}).get("minimal_required_paths", [])
 
     for key in ("version", "url", "filename"):
         if not installer.get(key):
@@ -22,6 +23,8 @@ def load_config(path: Path) -> dict:
         raise ValueError("packages.names contains duplicate package names")
     if not validation:
         raise ValueError("validation.required_paths must not be empty")
+    if not minimal_validation:
+        raise ValueError("validation.minimal_required_paths must not be empty")
 
     cache_dir = str(build.get("package_cache_dir", "Cache/MSYS2/pkg")).strip()
     cache_path = Path(cache_dir)
@@ -52,6 +55,7 @@ def load_config(path: Path) -> dict:
         },
         "packages": packages,
         "required_paths": validation,
+        "minimal_required_paths": minimal_validation,
     }
 
 

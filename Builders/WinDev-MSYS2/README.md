@@ -18,16 +18,23 @@ The builder prefers the embedded Python runtime from `Builders\WinDev-Base\Build
 
 Run commands from the repository root.
 
-Preview the configured build:
+Preview the default minimal build, or include `--full` to preview the complete build:
 
 ```bat
 Builders\WinDev-MSYS2\Build\Build.cmd plan
+Builders\WinDev-MSYS2\Build\Build.cmd plan --full
 ```
 
-Build a new MSYS2 runtime:
+Build a minimal MSYS2 runtime (base installation, initialization, and two system-update passes):
 
 ```bat
 Builders\WinDev-MSYS2\Build\Build.cmd build
+```
+
+Build the complete WinDev MSYS2 environment with all 96 configured package targets and integrations:
+
+```bat
+Builders\WinDev-MSYS2\Build\Build.cmd build --full
 ```
 
 Retain the extracted MSYS2 work directory for debugging:
@@ -36,7 +43,7 @@ Retain the extracted MSYS2 work directory for debugging:
 Builders\WinDev-MSYS2\Build\Build.cmd build --keep-work
 ```
 
-The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
+Minimal mode skips configured package installation, ITK/HDF5 patches, MINC2 runtime correction, and the WinDev profile loader. Full mode performs the existing 96-package workflow and all integrations. Both modes run the existing two `pacman --noconfirm -Syuu` system-update passes. The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
 
 ## Package inventory
 

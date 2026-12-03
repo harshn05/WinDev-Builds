@@ -13,6 +13,7 @@ def write_manifest(
     installed_inventory: str,
     *,
     build_settings: dict | None = None,
+    build_mode: str = "full",
 ) -> Path:
     manifest = {
         "schema_version": 1,
@@ -22,6 +23,7 @@ def write_manifest(
         "build_status": "completed",
         "build_time_utc": datetime.now(timezone.utc).isoformat(),
         "update_policy": "pinned-installer-plus-current-pacman-repositories",
+        "build_mode": build_mode,
         "installer": installer_info,
         "build_settings": build_settings or {},
         "requested_packages": packages,

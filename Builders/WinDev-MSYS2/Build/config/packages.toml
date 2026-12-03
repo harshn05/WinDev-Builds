@@ -133,6 +133,14 @@ names = [
 ]
 
 [validation]
+# Minimal mode validates only the initialized MSYS2 base runtime.
+minimal_required_paths = [
+  "usr/bin/bash.exe",
+  "usr/bin/pacman.exe",
+  "usr/bin/msys-2.0.dll",
+]
+
+# Full mode additionally validates the configured WinDev toolchain inventory.
 required_paths = [
   "usr/bin/bash.exe",
   "usr/bin/pacman.exe",

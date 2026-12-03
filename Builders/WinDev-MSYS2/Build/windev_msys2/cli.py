@@ -58,22 +58,34 @@ def run(args) -> int:
         print("WinDev-MSYS2 build plan")
         print(f"Installer: {config['installer']['version']}")
         print(f"URL:       {config['installer']['url']}")
-        print(f"Requested package targets: {len(config['packages'])}")
+        selected_packages = config["packages"] if args.full else []
+        print(f"Build mode:                {'full' if args.full else 'minimal'}")
+        print(f"Requested package targets: {len(selected_packages)}")
         print(f"Persistent pacman cache:   {cache_dir}")
         print(f"Parallel downloads:        {config['build']['parallel_downloads']}")
         print(f"Disable download timeout:  {config['build']['disable_download_timeout']}")
-        print("Packages:")
-        for package in config["packages"]:
-            print(f"  - {package}")
-        print(f"Full system update: {config['build']['update_system']}")
+        if args.full:
+            print("Packages:")
+            for package in selected_packages:
+                print(f"  - {package}")
+            print("WinDev /etc/profile:        YES (profile loader)")
+            print("Full integrations:         enabled")
+        else:
+            print("Package installation:      skipped (use --full)")
+            print("ITK/HDF5 patches:           skipped")
+            print("MINC2 runtime correction:   skipped")
+            print("WinDev /etc/profile:        YES (profile loader)")
+            print("Full integrations:         disabled")
+        print(f"System update:              {config['build']['update_system']} (two passes)")
         return 0
 
     if args.action == "validate":
         source = repo_root / "WinDev-MSYS2"
         if not source.is_dir():
             raise RuntimeError(f"WinDev-MSYS2 source directory not found: {source}")
-        validate(source, config["required_paths"], config["packages"])
-        print(f"[WinDev] Validation passed: {source}")
+        required_paths = config["required_paths"] if args.full else config["minimal_required_paths"]
+        validate(source, required_paths, config["packages"] if args.full else [])
+        print(f"[WinDev] {'Full' if args.full else 'Minimal'} validation passed: {source}")
         return 0
 
     if args.action == "clean":
@@ -142,41 +154,43 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
             if config["build"]["update_system"]:
                 update_system(msys_work, logger)
 
-            install_packages(msys_work, config["packages"], logger)
+            selected_packages = config["packages"] if args.full else []
+            if args.full:
+                install_packages(msys_work, selected_packages, logger)
             inventory = query_packages(msys_work, logger)
 
-        # ITK exports HDF5 library names that do not match the MSYS2 UCRT64
-        # libraries. Patch the installed ITK CMake metadata after pacman has
-        # installed it and before validation or staging.
-        itk_version = _installed_package_version(
-            inventory, "mingw-w64-ucrt-x86_64-itk"
-        )
-        itk_patch_result = apply_itk_hdf5_patches(
-            msys_work, logger, itk_package_version=itk_version,
-        )
-
-        # MSYS2 ITK installs the MINC2 runtime DLL under lib. Preserve that
-        # package file for CMake imported-target references, and provide a
-        # verified runtime copy under UCRT64/bin.
-        itk_runtime_dll_result = ensure_itk_runtime_dll(msys_work, logger)
+        itk_patch_result = {"status": "skipped", "reason": "minimal build"} 
+        itk_runtime_dll_result = {"status": "skipped", "reason": "minimal build"}
+        if args.full:
+            # ITK exports HDF5 library names that do not match MSYS2 UCRT64.
+            itk_version = _installed_package_version(
+                inventory, "mingw-w64-ucrt-x86_64-itk"
+            )
+            itk_patch_result = apply_itk_hdf5_patches(
+                msys_work, logger, itk_package_version=itk_version,
+            )
+            # Preserve the package DLL and provide a verified UCRT64/bin copy.
+            itk_runtime_dll_result = ensure_itk_runtime_dll(msys_work, logger)
 
         added_loader = install_profile_loader(msys_work)
-        logger.info("WinDev profile loader: %s", "added" if added_loader else "already present")
+        logger.info("WinDev /etc/profile loader: %s", "added" if added_loader else "already present")
 
-        validate(msys_work, config["required_paths"], config["packages"])
+        required_paths = config["required_paths"] if args.full else config["minimal_required_paths"]
+        validate(msys_work, required_paths, selected_packages)
         installed_names = {
             parts[0] for line in inventory.splitlines()
             if (parts := line.split())
         }
-        for package in config["packages"]:
+        for package in selected_packages:
             if package not in installed_names:
                 raise RuntimeError(f"Requested package is not installed according to pacman -Q: {package}")
 
         temporary_stage.mkdir(parents=True, exist_ok=False)
         staged_msys = temporary_stage / "WinDev-MSYS2"
         shutil.copytree(msys_work, staged_msys)
-        staged_itk_runtime_result = ensure_itk_runtime_dll(staged_msys, logger)
-        itk_runtime_dll_result["staging_verification"] = staged_itk_runtime_result["status"]
+        if args.full:
+            staged_itk_runtime_result = ensure_itk_runtime_dll(staged_msys, logger)
+            itk_runtime_dll_result["staging_verification"] = staged_itk_runtime_result["status"]
         manifest_path = write_manifest(
             staged_msys, build_id,
             {
@@ -186,16 +200,22 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
                 "download_status": download_status,
                 "sha256": digest,
             },
-            config["packages"], inventory,
+            selected_packages, inventory,
+            build_mode="full" if args.full else "minimal",
             build_settings={
+                "build_mode": "full" if args.full else "minimal",
                 "package_cache_dir": config["build"]["package_cache_dir"].replace("\\", "/"),
                 "parallel_downloads": config["build"]["parallel_downloads"],
                 "disable_download_timeout": config["build"]["disable_download_timeout"],
                 "itk_hdf5_patches": itk_patch_result,
                 "itk_runtime_dll": itk_runtime_dll_result,
+                "windev_profile_loader": {
+                    "status": "added" if added_loader else "already_present",
+                    "target": "/etc/profile",
+                },
             },
         )
-        validate(staged_msys, config["required_paths"], config["packages"])
+        validate(staged_msys, required_paths, selected_packages)
         write_staging_status(temporary_stage, build_id)
 
         temporary_stage.replace(final_stage)

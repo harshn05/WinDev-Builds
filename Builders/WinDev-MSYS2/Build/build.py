@@ -25,6 +25,7 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[3])
     parser.add_argument("--output-root", type=Path)
     parser.add_argument("--keep-work", action="store_true", help="Keep the extracted working installation")
+    parser.add_argument("--full", action="store_true", help="Install all configured packages and full WinDev integrations")
     args = parser.parse_args()
     try:
         return run(args)

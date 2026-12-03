@@ -68,6 +68,7 @@ class LifecycleContractTests(unittest.TestCase):
             self.assertEqual(payload["module"], "WinDev-MSYS2")
             self.assertEqual(payload["build_id"], "manifest-id")
             self.assertEqual(payload["build_status"], "completed")
+            self.assertEqual(payload["build_mode"], "full")
 
     def test_lock_rejects_second_owner(self):
         with tempfile.TemporaryDirectory() as temporary:
