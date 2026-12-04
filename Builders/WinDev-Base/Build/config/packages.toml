@@ -483,7 +483,7 @@ notes = "Downloads the latest cpldd.zip release asset and extracts only cpldd.ex
 
 [packages.msys2_axel]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "msys/axel"
 asset_pattern = ""
@@ -493,7 +493,7 @@ include = ["usr/bin/axel.exe"]
 
 [packages.msys2_runtime]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "msys/msys2-runtime"
 asset_pattern = ""
@@ -508,7 +508,7 @@ include = [
 
 [packages.msys2_libopenssl]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "msys/libopenssl"
 asset_pattern = ""
@@ -521,7 +521,7 @@ include = [
 
 [packages.msys2_tree]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "msys/tree"
 asset_pattern = ""
@@ -531,7 +531,7 @@ include = ["usr/bin/tree.exe"]
 
 [packages.msys2_upx]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "ucrt64/mingw-w64-ucrt-x86_64-upx"
 asset_pattern = ""
@@ -541,7 +541,7 @@ include = ["ucrt64/bin/upx.exe"]
 
 [packages.msys2_ntldd]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "ucrt64/mingw-w64-ucrt-x86_64-ntldd"
 asset_pattern = ""
@@ -551,7 +551,7 @@ include = ["ucrt64/bin/ntldd.exe"]
 
 [packages.msys2_libstdcxx]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "ucrt64/mingw-w64-ucrt-x86_64-libstdc++"
 asset_pattern = ""
@@ -561,7 +561,7 @@ include = ["ucrt64/bin/libstdc++-6.dll"]
 
 [packages.msys2_libwinpthread]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "ucrt64/mingw-w64-ucrt-x86_64-libwinpthread"
 asset_pattern = ""
@@ -571,7 +571,7 @@ include = ["ucrt64/bin/libwinpthread-1.dll"]
 
 [packages.msys2_libgcc]
 enabled = true
-required = false
+required = true
 source_type = "msys2_package"
 source = "ucrt64/mingw-w64-ucrt-x86_64-libgcc"
 asset_pattern = ""
