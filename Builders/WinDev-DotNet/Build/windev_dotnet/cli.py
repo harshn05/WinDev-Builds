@@ -3,8 +3,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import tempfile
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -30,6 +32,53 @@ from .validator import validate_module
 
 class BuildLockError(RuntimeError):
     pass
+
+
+def _write_third_party_notices(
+    *, repo_root: Path, candidate_dotnet: Path, build_id: str,
+    manifest_path: Path, logger,
+) -> None:
+    """Generate third-party notices inside the unpublished DotNet candidate."""
+    notices_source = repo_root / "ThirdPartyNotices"
+    if not notices_source.is_dir():
+        raise FileNotFoundError(f"ThirdPartyNotices foundation not found: {notices_source}")
+
+    # The notices foundation is a repository tool, not part of the runtime
+    # payload. Add it only to this builder process's import path.
+    notices_path = str(notices_source.resolve())
+    if notices_path not in sys.path:
+        sys.path.insert(0, notices_path)
+
+    from adapters.dotnet import discover as discover_dotnet
+    from engine.license_discovery import collect_legal_files
+    from engine.models import ComponentInventory
+    from engine.report import write_inventory_reports
+
+    components = discover_dotnet(candidate_dotnet, manifest_path)
+    output_dir = candidate_dotnet / "ThirdPartyNotices"
+    collected = collect_legal_files(candidate_dotnet, output_dir)
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    build_mode = manifest["nuget"]["build_mode"]
+    inventory = ComponentInventory(
+        module="WinDev-DotNet",
+        build_id=build_id,
+        build_mode=build_mode,
+        generated_at_utc=(
+            datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        ),
+        components=tuple(components),
+        inventory_source="staged-payload",
+    )
+    json_path, markdown_path = write_inventory_reports(
+        inventory, output_dir, collected_legal_files=collected,
+        schema_path=notices_source / "schemas" / "component-inventory.schema.json",
+    )
+    logger(
+        f"Third-party notices generated: {len(components)} component(s), "
+        f"{len(collected)} legal file(s)."
+    )
+    logger(f"Inventory: {json_path}")
+    logger(f"Notices: {markdown_path}")
 
 
 @contextmanager
@@ -401,7 +450,20 @@ def build(args: Any, repo_root: Path, output_root: Path, config: dict[str, Any])
             validation = validate_module(module_dir, run_dotnet=True)
             sdk_manifest["validation"]["dotnet_version"] = validation["dotnet_version"]
             sdk_manifest["validation"]["status"] = "passed"
+            # The adapter accepts only a completed build manifest. At this
+            # point validation has succeeded, while the candidate is still
+            # unpublished and can still fail closed if notices generation fails.
+            sdk_manifest["build_status"] = "completed"
             write_json_atomic(module_dir / "Build-Manifest.json", sdk_manifest)
+
+            log("Generating third-party notices in the unpublished candidate...")
+            _write_third_party_notices(
+                repo_root=repo_root,
+                candidate_dotnet=module_dir,
+                build_id=build_id,
+                manifest_path=module_dir / "Build-Manifest.json",
+                logger=log,
+            )
 
             # Re-read SDK version through the module's own dotnet.exe and ensure
             # it matches the selected official metadata before publishing.
