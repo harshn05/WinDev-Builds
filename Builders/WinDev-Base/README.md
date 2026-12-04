@@ -2,10 +2,10 @@
 
 The **WinDev-Base Builder** is the build and maintenance system for the [WinDev-Base](../../WinDev-Base) module of [WinDev-Builds](../../).
 
-It automates downloading, caching, extracting, installing, and validating the tools and utilities that make up the shared WinDev development environment.
+It automates package resolution, downloading, caching, extraction, installation, validation, and build-manifest generation for the shared WinDev development environment.
 
-The builder is maintained separately from the runtime module. This keeps build scripts, Python runtime files, tests, and temporary build infrastructure out of the distributed WinDev-Base payload.
-
+The builder is maintained separately from the runtime module. This keeps build scripts, the embedded Python runtime, tests, and temporary build infrastructure out of the distributed WinDev-Base payload.
+----------------------
 ## Repository Structure
 
 ```text
@@ -18,34 +18,109 @@ WinDev-Builds/
 │           ├── Build.cmd
 │           ├── bootstrap.cmd
 │           ├── bootstrap.py
-│           ├── runtime/
+│           ├── build.py
 │           ├── config/
+│           ├── runtime/
 │           ├── windev_build/
 │           └── tests/
 │
-├── WinDev-Base/        # Base module
-├── WinDev-MSYS2/       # MSYS2 module
-├── WinDev-Python/      # Python module
-├── WinDev-ToolChains/  # Toolchain module
-└── WinDev-DotNet/      # .NET module
+├── WinDev-Base/        # Base runtime module
+├── WinDev-MSYS2/       # MSYS2 runtime module
+├── WinDev-Python/      # Python runtime module
+├── WinDev-ToolChains/  # Compiler toolchains
+└── WinDev-DotNet/      # .NET runtime module
 ```
 
-## What It Does
+## Build Modes
+
+The builder supports two modes.
+
+| Mode | Command | Package selection |
+|---|---|---|
+| **Minimal** | `Build.cmd build` | Packages with both `enabled = true` and `required = true` |
+| **Full** | `Build.cmd build --full` | All packages with `enabled = true` |
+
+Minimal is the default. Full is opt-in.
+
+Package selection is controlled by `Build/config/packages.toml`. The `enabled` flag controls whether a package is eligible for installation. The `required` flag determines whether it is included in the default Minimal build.
+
+A package can therefore be enabled without being installed in Minimal mode. Such packages are included by `--full`.
+
+## Minimal Build Inventory
+
+The current Minimal build includes **17 required package entries**.
+
+### Shell, terminal and core utilities
+
+| Package ID | Installed content |
+|---|---|
+| `oh_my_posh` | Oh My Posh executable |
+| `meslo_fonts` | Selected Meslo Nerd Font files |
+| `windows_terminal` | Windows Terminal portable files |
+| `alacritty` | Alacritty executable |
+| `zellij` | Zellij and Zellij Terminal executables |
+| `clink` | Clink files |
+| `conemu` | ConEmu portable package |
+| `busybox64u` | BusyBox64u executable |
+
+### MSYS2 utility collection
+
+The following nine package entries collect selected executables and runtime DLLs from official MSYS2 package repositories. They do not install a complete MSYS2 environment and do not run `pacman`.
+
+| Package ID | Selected content |
+|---|---|
+| `msys2_axel` | `axel.exe` |
+| `msys2_runtime` | `cygpath.exe`, `ldd.exe`, `strace.exe`, `msys-2.0.dll` |
+| `msys2_libopenssl` | MSYS2 OpenSSL crypto and SSL DLLs |
+| `msys2_tree` | `tree.exe` |
+| `msys2_upx` | `upx.exe` |
+| `msys2_ntldd` | `ntldd.exe` |
+| `msys2_libstdcxx` | `libstdc++-6.dll` |
+| `msys2_libwinpthread` | `libwinpthread-1.dll` |
+| `msys2_libgcc` | `libgcc_s_seh-1.dll` |
+
+The selected files are installed under:
+
+```text
+WinDev-Base/_GNU_Utils/_MSYS2/
+```
+
+### Minimal build behavior
+
+- All 17 entries are selected by the default Minimal build.
+- These entries are required. A failure in a required package causes the build to fail.
+- The package inventory and selected files are defined in `Build/config/packages.toml`.
+- The staged module is validated before publication.
+- The original `WinDev-Base` directory is never modified.
+
+## Full Build Inventory
+
+Full mode includes every package with `enabled = true`, including the 17 Minimal packages and the additional optional utilities configured in `packages.toml`.
+
+The current optional package entries include:
+
+| Category | Package IDs |
+|---|---|
+| Build and development tools | `cmake`, `conan`, `doxygen`, `graphviz`, `cppcheck`, `swigwin`, `ninja`, `jom`, `seven_zip`, `clang_format` |
+| Editors and developer environments | `helix`, `notepadpp`, `neovim`, `vscode`, `portable_git` |
+| Command-line utilities | `ccache`, `typst`, `fd`, `ripgrep`, `fzf`, `hyperfine`, `lazygit`, `nushell`, `aria2`, `ruff`, `uv`, `just`, `pandoc`, `fs`, `nano`, `yazi`, `tinta`, `tokei`, `zstd`, `cpldd` |
+
+This is the configured package inventory, not a guarantee that every upstream asset will always be available. Package resolution and installation results are recorded in the build manifest.
+
+## What the Builder Does
 
 The builder:
 
 - Starts with the existing WinDev-Base directory and creates a timestamped staging copy.
-- Resolves the latest available upstream package versions.
-- Downloads packages concurrently.
-- Maintains a persistent download cache with SHA-256 verification.
+- Resolves upstream package versions and downloadable assets.
+- Downloads selected packages concurrently.
+- Maintains a persistent download cache with SHA-256 verification where supported.
 - Extracts and installs packages using package-specific installation rules.
 - Preserves existing custom configurations, wrappers, launch scripts, and user-maintained files.
-- Collects selected MSYS2 utilities from official MSYS2 package repositories into `_GNU_Utils/_MSYS2`.
+- Collects selected MSYS2 utilities into `_GNU_Utils/_MSYS2`.
 - Manages frozen Visual Studio Code extensions.
 - Validates the staged module and audits its tool inventory.
 - Generates a build manifest recording package versions, download URLs, checksums, and installation results.
-
-The original WinDev-Base directory is never modified by the builder.
 
 ## Requirements
 
@@ -54,9 +129,11 @@ The original WinDev-Base directory is never modified by the builder.
 - The included embedded CPython runtime under `Build/runtime`.
 - WinGet for packages configured to use WinGet.
 - 7-Zip for supported archive extraction operations. The builder can bootstrap its portable command-line tools.
-- Windows Installer (`msiexec`) for MSI-based packages.
+- Windows Installer (`msiexec`) for MSI-based package extraction.
 
 The builder uses Python's standard library. It does not depend on WinPython, MSYS2 Python, pip, or third-party Python packages.
+
+Some requirements apply only to particular packages and therefore may be needed only in Full mode or when a configured package uses that installation method.
 
 ## Usage
 
@@ -68,17 +145,23 @@ Run the commands from the repository root.
 Builders\WinDev-Base\Build\Build.cmd plan --repo-root "%CD%"
 ```
 
-### Validate the existing Base module
+The plan displays package enablement, required status, sources, and the selected build mode.
 
-```cmd
-Builders\WinDev-Base\Build\Build.cmd validate --repo-root "%CD%"
-```
-
-### Build WinDev-Base
+### Build WinDev-Base (Minimal)
 
 ```cmd
 Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%"
 ```
+
+This is the default build mode. It installs only packages marked both enabled and required.
+
+### Build WinDev-Base (Full)
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --full
+```
+
+Full mode includes all enabled packages, including optional packages.
 
 ### Build with increased download concurrency
 
@@ -86,7 +169,21 @@ Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%"
 Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --jobs 6
 ```
 
-The default download concurrency is four jobs.
+The default download concurrency is four jobs. The `--jobs` option controls the maximum number of concurrent package downloads.
+
+### Treat optional package failures as build failures
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --full --include-optional
+```
+
+In Full mode, optional package failures are normally recorded in the manifest without making the entire build fail. `--include-optional` makes optional package failures affect the build exit status.
+
+### Validate the existing Base module
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd validate --repo-root "%CD%"
+```
 
 ### Freeze Visual Studio Code extensions
 
@@ -95,6 +192,66 @@ Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
 ```
 
 This is an explicit maintenance operation that resolves compatible extension versions, downloads their VSIX packages, and updates the frozen extension lock metadata.
+
+## Build Process
+
+A normal build follows these stages:
+
+1. **Source staging:** Copies the existing `WinDev-Base` directory into a timestamped staging candidate.
+2. **Package selection:** Selects required enabled packages in Minimal mode, or all enabled packages in Full mode.
+3. **Package resolution:** Resolves upstream package versions and downloadable assets.
+4. **Concurrent downloads:** Downloads selected packages using the configured worker limit.
+5. **Installation:** Extracts and installs packages into the staged module.
+6. **VS Code extensions:** Validates the frozen extension set and handles the configured frozen-extension workflow.
+7. **Validation:** Validates the staged module and audits the tool inventory.
+8. **Manifest generation:** Writes package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
+9. **Publication:** Publishes the staged module only after validation succeeds.
+
+The original `WinDev-Base` directory is never modified.
+
+## Package Configuration
+
+Package definitions are maintained in:
+
+```text
+Builders/WinDev-Base/Build/config/packages.toml
+```
+
+This file is the authoritative source for:
+
+- Package enablement and requirements.
+- Upstream repositories and direct download URLs.
+- Asset matching rules.
+- Installation methods.
+- Destination directories.
+- Selected archive contents.
+- Files and configurations that must be preserved.
+
+To change the default Minimal inventory, update the `required` flag of the relevant package entry. To exclude a package from both modes, set `enabled = false`.
+
+## Frozen Visual Studio Code Extensions
+
+The extension source of truth is:
+
+https://github.com/harshn05/my_vscode_extensions_list/blob/main/extensions.txt
+
+Run the explicit maintenance command:
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
+```
+
+The command resolves compatible Windows x64 or universal Marketplace versions, downloads the VSIX packages, and generates SHA-256 metadata.
+
+The frozen files are stored under:
+
+```text
+WinDev-Base/_Tools/vscode/frozen-extensions/
+```
+
+The directory contains extracted extension directories, a copy of `extensions.txt`, and `extensions.lock.json` with version and SHA-256 metadata.
+
+Normal builds do not contact the Marketplace. If a lock file is present, the builder validates the frozen extension payload. Freezing extensions is an explicit maintenance operation because it updates versions and can download large files.
 
 ## Build Output
 
@@ -109,13 +266,14 @@ Build-Output/
 └── Work/         # Temporary extraction and installation files
 ```
 
-A build is assembled in a hidden sibling candidate directory named `.WinDev-Base-<build-id>.building`. It is atomically renamed only after validation succeeds. A successful build produces a staged module at:
+A successful build produces a staged module at:
 
 ```text
 Build-Output/
 └── Staging/
     └── WinDev-Base-<timestamp>/
         └── WinDev-Base/
+            └── Build-Manifest.json
 ```
 
 Review the build log and `Build-Manifest.json` before packaging or distributing the resulting module.
@@ -126,12 +284,10 @@ The original WinDev-Base directory remains untouched.
 
 The builder includes the official Windows embeddable CPython distribution under `Build/runtime`.
 
-This provides a controlled and self-contained Python runtime for the builder.
-
 - No separate Python installation is required for normal execution.
 - No WinPython or MSYS2 Python dependency.
 - No pip or third-party Python packages required.
-- The runtime is used by the builder, not distributed as part of the WinDev-Base development environment.
+- The runtime is used by the builder and is not distributed as part of the WinDev-Base development environment.
 
 The bootstrap scripts can prepare the embedded runtime when it is missing.
 
@@ -145,21 +301,19 @@ python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
 
 The tests cover package configuration, download caching, archive extraction, installation rules, inventory validation, and other build operations.
 
+The normal builder execution uses the embedded CPython runtime. A separate development interpreter is needed only when running the test suite through this command.
+
 ## Module Separation
 
-WinDev is being developed as a modular development environment.
-
-Each module has its own builder, maintained separately from its runtime payload.
+Each WinDev runtime module has its own builder, maintained separately from its runtime payload.
 
 | Builder | Runtime module | Purpose |
 |---|---|---|
 | `Builders/WinDev-Base/` | `WinDev-Base/` | Shared development utilities and configurations |
 | `Builders/WinDev-MSYS2/` | `WinDev-MSYS2/` | MSYS2 environment |
-| `Builders/WinDev-Python/` | `WinDev-Python/` | Python environment |
+| `Builders/WinDev-Python/` | `WinDev-Python/` | Python runtime module |
 | `Builders/WinDev-ToolChains/` | `WinDev-ToolChains/` | Compiler toolchains |
-| `Builders/WinDev-DotNet/` | `WinDev-DotNet/` | .NET environment |
-
-This separation allows each module to evolve independently without disturbing the other modules.
+| `Builders/WinDev-DotNet/` | `WinDev-DotNet/` | .NET runtime module |
 
 ## Design Principles
 
