@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -34,6 +35,8 @@ class LifecycleTests(unittest.TestCase):
         self.source = self.repo / "WinDev-Python"
         self.source.mkdir(parents=True)
         (self.source / "README.txt").write_text("source remains untouched", encoding="utf-8")
+        repository_root = BUILD_DIR.parents[2]
+        shutil.copytree(repository_root / "ThirdPartyNotices", self.repo / "ThirdPartyNotices")
         self.output = self.root / "output"
         self.runtime = {
             "build": {"source_directory": "WinDev-Python", "output_directory": "Build-Output"},
@@ -93,7 +96,12 @@ class LifecycleTests(unittest.TestCase):
              patch.object(cli, "normalize_winpython", side_effect=fake_normalize), \
              patch.object(cli.subprocess, "run", side_effect=fake_run), \
              patch.object(cli.subprocess, "check_output", side_effect=fake_check_output), \
-             patch.object(cli, "validate", side_effect=fake_validate):
+             patch.object(cli, "validate", side_effect=fake_validate), \
+             patch.object(
+                 cli, "_write_third_party_notices",
+                 side_effect=RuntimeError("injected notices generation failure")
+                 if fail_at == "notices" else cli._write_third_party_notices,
+             ):
             return cli.run(args)
 
     def test_success_publishes_canonical_status_and_manifest(self):
@@ -115,6 +123,12 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(manifest["installed_packages"], [])
         self.assertEqual(manifest["runtime"]["msys2_package_version"], "3.14.1-1")
         self.assertEqual(manifest["runtime"]["variant"], "dot")
+        notices = stage / "WinDev-Python" / "ThirdPartyNotices"
+        inventory = json.loads((notices / "component-inventory.json").read_text(encoding="utf-8"))
+        self.assertEqual(inventory["module"], "WinDev-Python")
+        self.assertEqual(inventory["build_mode"], "minimal")
+        self.assertEqual(inventory["build_id"], history["build_id"])
+        self.assertTrue((notices / "THIRD-PARTY-NOTICES.md").is_file())
         self.assertFalse((self.output / "Staging" / f".WinDev-Python-{history['build_id']}.building").exists())
         self.assertTrue((self.source / "README.txt").is_file())
 
@@ -126,6 +140,20 @@ class LifecycleTests(unittest.TestCase):
         manifest = json.loads((stage / "WinDev-Python" / "Build-Manifest.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["build_mode"], "full")
         self.assertEqual(manifest["installed_packages"], self.packages)
+        inventory = json.loads(
+            (stage / "WinDev-Python" / "ThirdPartyNotices" / "component-inventory.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(inventory["build_mode"], "full")
+
+    def test_notices_failure_records_failure_and_removes_candidate(self):
+        with self.assertRaisesRegex(RuntimeError, "injected notices generation failure"):
+            self._run_mocked_build(fail_at="notices")
+        history_file = next((self.output / "Build-Status").glob("WinDev-Python-*.json"))
+        history = json.loads(history_file.read_text(encoding="utf-8"))
+        self.assertEqual(history["status"], "failed")
+        self.assertIn("injected notices generation failure", history["error"])
+        self.assertFalse((self.output / "Staging" / f".WinDev-Python-{history['build_id']}.building").exists())
+        self.assertFalse((self.output / "Staging" / f"WinDev-Python-{history['build_id']}").exists())
 
     def test_failed_build_records_failure_and_removes_candidate(self):
         with self.assertRaisesRegex(RuntimeError, "injected package installation failure"):

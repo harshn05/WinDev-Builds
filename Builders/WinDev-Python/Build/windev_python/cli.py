@@ -4,6 +4,7 @@ import json
 import logging
 import shutil
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
@@ -19,6 +20,53 @@ from .release import discover_latest
 from .validator import validate
 
 MODULE = "WinDev-Python"
+
+
+def _write_third_party_notices(
+    *, repo_root: Path, candidate_python: Path, build_id: str,
+    manifest_path: Path, logger,
+) -> None:
+    """Generate third-party notices inside the unpublished Python candidate."""
+    notices_source = repo_root / "ThirdPartyNotices"
+    if not notices_source.is_dir():
+        raise FileNotFoundError(f"ThirdPartyNotices foundation not found: {notices_source}")
+
+    notices_path = str(notices_source.resolve())
+    if notices_path not in sys.path:
+        sys.path.insert(0, notices_path)
+
+    from adapters.python import discover as discover_python
+    from engine.license_discovery import collect_legal_files
+    from engine.models import ComponentInventory
+    from engine.report import write_inventory_reports
+
+    with manifest_path.open("r", encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    build_mode = manifest.get("build_mode")
+    if build_mode not in ("minimal", "full"):
+        raise ValueError(f"Invalid WinDev-Python manifest build_mode: {build_mode!r}")
+
+    components = discover_python(candidate_python, manifest_path)
+    output_dir = candidate_python / "ThirdPartyNotices"
+    collected = collect_legal_files(candidate_python, output_dir)
+    inventory = ComponentInventory(
+        module=MODULE,
+        build_id=build_id,
+        build_mode=build_mode,
+        generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        components=tuple(components),
+        inventory_source="staged-payload",
+    )
+    json_path, markdown_path = write_inventory_reports(
+        inventory, output_dir, collected_legal_files=collected,
+        schema_path=notices_source / "schemas" / "component-inventory.schema.json",
+    )
+    logger.info(
+        "Third-party notices generated: %d component(s), %d legal file(s)",
+        len(components), len(collected),
+    )
+    logger.info("Inventory: %s", json_path)
+    logger.info("Notices: %s", markdown_path)
 
 
 def _logger(path: Path) -> logging.Logger:
@@ -284,6 +332,11 @@ def _run_build(args, repo_root: Path, source: Path, output_root: Path,
             build_mode, selected_packages, pip_version,
         )
         logger.info("Manifest: %s", manifest)
+        logger.info("Generating third-party notices in candidate payload")
+        _write_third_party_notices(
+            repo_root=repo_root, candidate_python=module_stage,
+            build_id=build_id, manifest_path=manifest, logger=logger,
+        )
 
         write_staging_status(temporary_stage, build_id)
         temporary_stage.replace(final_stage)
