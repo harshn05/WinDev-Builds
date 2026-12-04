@@ -88,7 +88,7 @@ preserve = ["ConEmu.xml"]
 
 [packages.busybox64u]
 enabled = true
-required = false
+required = true
 source_type = "direct"
 source = "https://frippery.org/files/busybox/busybox64u.exe"
 install_type = "file"
