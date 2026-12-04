@@ -6,6 +6,7 @@ import stat
 import json
 import re
 import shutil
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -57,7 +58,7 @@ def read_extension_ids(path: Path | None = None) -> list[str]:
     return ids
 
 
-def _marketplace_extension(extension_id: str) -> dict[str, Any]:
+def _marketplace_extension_uncached(extension_id: str) -> dict[str, Any]:
     publisher, name = extension_id.split(".",  1)
     payload = {
         "filters": [{
@@ -120,6 +121,104 @@ def _marketplace_extension(extension_id: str) -> dict[str, Any]:
     }
 
 
+def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _marketplace_extension(extension_id: str, cache_dir: Path | None = None) -> dict[str, Any]:
+    """Resolve Marketplace metadata with a short-lived persistent cache.
+
+    Calls without an explicit cache directory retain the original uncached
+    behaviour for existing callers and tests.
+    """
+    if cache_dir is None:
+        return _marketplace_extension_uncached(extension_id)
+    metadata_path = cache_dir / "Marketplace" / f"{extension_id.lower()}.json"
+    ttl = max(0, int(os.environ.get("WINDEV_VSCODE_METADATA_CACHE_TTL", 6 * 60 * 60)))
+    if metadata_path.is_file():
+        try:
+            cached = json.loads(metadata_path.read_text(encoding="utf-8"))
+            if (
+                cached.get("id", "").lower() == extension_id.lower()
+                and time.time() - float(cached.get("checked_at", 0)) <= ttl
+                and isinstance(cached.get("item"), dict)
+            ):
+                return cached["item"]
+        except (OSError, ValueError, TypeError):
+            pass
+    item = _marketplace_extension_uncached(extension_id)
+    _write_json_atomic(metadata_path, {
+        "id": extension_id, "checked_at": time.time(), "item": item,
+    })
+    return item
+
+
+def _cached_vsix(item: dict[str, Any], cache_dir: Path) -> tuple[Path, str, bool]:
+    """Return a verified immutable VSIX cache entry, downloading on a miss."""
+    extension_id = str(item["id"]).lower()
+    version = str(item["version"])
+    platform = str(item.get("targetPlatform") or "universal").lower()
+    safe_version = re.sub(r"[^A-Za-z0-9_.-]+", "_", version)
+    destination = cache_dir / "VSIX" / f"{extension_id}-{safe_version}-{platform}.vsix"
+    metadata_path = destination.with_suffix(".json")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    if destination.is_file() and metadata_path.is_file():
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            digest = str(metadata.get("sha256", ""))
+            if (
+                metadata.get("id", "").lower() == extension_id
+                and str(metadata.get("version")) == version
+                and str(metadata.get("platform", "")).lower() == platform
+                and destination.stat().st_size > 0
+                and metadata.get("size") == destination.stat().st_size
+                and digest
+                and _sha256_file(destination) == digest
+            ):
+                return destination, digest, True
+        except (OSError, ValueError, TypeError):
+            pass
+
+    temporary = destination.with_suffix(destination.suffix + ".part")
+    temporary.unlink(missing_ok=True)
+    request = urllib.request.Request(
+        item["downloadUrl"],
+        headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response, temporary.open("wb") as stream:
+            shutil.copyfileobj(response, stream)
+        if not temporary.is_file() or temporary.stat().st_size == 0:
+            raise RuntimeError("Downloaded VSIX is empty")
+        digest = _sha256_file(temporary)
+        size = temporary.stat().st_size
+        temporary.replace(destination)
+        _write_json_atomic(metadata_path, {
+            "id": extension_id,
+            "version": version,
+            "platform": platform,
+            "size": size,
+            "sha256": digest,
+        })
+        return destination, digest, False
+    except Exception:
+        temporary.unlink(missing_ok=True)
+        raise
+
+
+
 def _extract_vsix(vsix_path: Path, destination: Path) -> None:
     """Extract the VSIX extension payload to VS Code's installed-folder layout."""
     import zipfile
@@ -163,8 +262,14 @@ def _extract_vsix(vsix_path: Path, destination: Path) -> None:
         raise
 
 
-def freeze_extensions(output_dir: Path, list_path: Path | None = None) -> dict[str, Any]:
+def freeze_extensions(
+    output_dir: Path,
+    list_path: Path | None = None,
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
     output_dir.mkdir(parents=True, exist_ok=True)
+    cache_dir = cache_dir or (output_dir.parent.parent.parent.parent / "Build-Output" / "Cache" / "VSCode")
+    cache_dir.mkdir(parents=True, exist_ok=True)
     ids = read_extension_ids(list_path)
     staging = output_dir / ".vsix-staging"
     staging.mkdir(parents=True, exist_ok=True)
@@ -179,24 +284,12 @@ def freeze_extensions(output_dir: Path, list_path: Path | None = None) -> dict[s
     for index, extension_id in enumerate(ids, 1):
         print(f"[{index}/{len(ids)}] Resolving {extension_id}")
         try:
-            item = _marketplace_extension(extension_id)
-            filename = f"{extension_id.lower()}-{item['version']}.vsix"
+            item = _marketplace_extension(extension_id, cache_dir)
+            cached_vsix, digest, cache_hit = _cached_vsix(item, cache_dir)
+            filename = cached_vsix.name
             vsix_path = staging / filename
-            print(f"    Downloading {item['version']} ({item['targetPlatform']})")
-            digest = hashlib.sha256()
-            request = urllib.request.Request(
-                item["downloadUrl"],
-                headers={"User-Agent": USER_AGENT, "Accept": "*/*"},
-            )
-            with urllib.request.urlopen(request, timeout=120) as response, vsix_path.open("wb") as stream:
-                while True:
-                    chunk = response.read(1024 * 1024)
-                    if not chunk:
-                        break
-                    stream.write(chunk)
-                    digest.update(chunk)
-            if vsix_path.stat().st_size == 0:
-                raise RuntimeError("Downloaded VSIX is empty")
+            shutil.copy2(cached_vsix, vsix_path)
+            print(f"    VSIX {'cache hit' if cache_hit else 'downloaded'}: {item['version']} ({item['targetPlatform']})")
 
             installed_folder = f"{extension_id.lower()}-{item['version']}"
             installed_path = output_dir / installed_folder
@@ -216,7 +309,7 @@ def freeze_extensions(output_dir: Path, list_path: Path | None = None) -> dict[s
                 "file": filename,
                 "installedFolder": installed_folder,
                 "size": vsix_path.stat().st_size,
-                "sha256": digest.hexdigest(),
+                "sha256": digest,
             })
             lock["extensions"].append(item)
             print(f"    Extracted {installed_folder}")

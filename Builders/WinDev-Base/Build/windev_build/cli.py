@@ -344,8 +344,10 @@ def run(args) -> int:
 
     if args.action == "freeze-vscode":
         frozen_dir = source_base / "_Tools" / "vscode" / "frozen-extensions"
-        lock = freeze_extensions(frozen_dir)
+        vscode_cache = output_root / "Cache" / "VSCode"
+        lock = freeze_extensions(frozen_dir, cache_dir=vscode_cache)
         print(f"[WinDev] Frozen {len(lock['extensions'])} VS Code extensions in {frozen_dir}")
+        print(f"[WinDev] VS Code extension cache: {vscode_cache}")
         return 0
 
     if args.action == "validate":
