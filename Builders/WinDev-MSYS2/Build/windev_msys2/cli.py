@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import shutil
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,6 +20,54 @@ from .manifest import write_manifest
 from .pacman_config import temporary_pacman_config
 from .process import initialize, install_packages, query_packages, update_system
 from .validator import validate
+
+
+
+def _write_third_party_notices(
+    *, repo_root: Path, candidate_msys: Path, build_id: str,
+    manifest_path: Path, logger,
+) -> None:
+    """Generate third-party notices inside the unpublished MSYS2 candidate."""
+    notices_source = repo_root / "ThirdPartyNotices"
+    if not notices_source.is_dir():
+        raise FileNotFoundError(f"ThirdPartyNotices foundation not found: {notices_source}")
+
+    notices_path = str(notices_source.resolve())
+    if notices_path not in sys.path:
+        sys.path.insert(0, notices_path)
+
+    from adapters.msys2 import discover as discover_msys2
+    from engine.license_discovery import collect_legal_files
+    from engine.models import ComponentInventory
+    from engine.report import write_inventory_reports
+
+    with manifest_path.open("r", encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    build_mode = manifest.get("build_mode")
+    if build_mode not in ("minimal", "full"):
+        raise ValueError(f"Invalid WinDev-MSYS2 manifest build_mode: {build_mode!r}")
+
+    components = discover_msys2(candidate_msys, manifest_path)
+    output_dir = candidate_msys / "ThirdPartyNotices"
+    collected = collect_legal_files(candidate_msys, output_dir)
+    inventory = ComponentInventory(
+        module="WinDev-MSYS2",
+        build_id=build_id,
+        build_mode=build_mode,
+        generated_at_utc=datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+        components=tuple(components),
+        inventory_source="staged-payload",
+    )
+    json_path, markdown_path = write_inventory_reports(
+        inventory, output_dir, collected_legal_files=collected,
+        schema_path=notices_source / "schemas" / "component-inventory.schema.json",
+    )
+    logger.info(
+        "Third-party notices generated: %d component(s), %d legal file(s)",
+        len(components), len(collected),
+    )
+    logger.info("Inventory: %s", json_path)
+    logger.info("Notices: %s", markdown_path)
 
 
 def _find_repo_root(explicit: Path) -> Path:
@@ -216,6 +266,11 @@ def _run_build(args, repo_root: Path, config: dict, output_root: Path, cache_dir
             },
         )
         validate(staged_msys, required_paths, selected_packages)
+        logger.info("Generating third-party notices in candidate payload")
+        _write_third_party_notices(
+            repo_root=repo_root, candidate_msys=staged_msys,
+            build_id=build_id, manifest_path=manifest_path, logger=logger,
+        )
         write_staging_status(temporary_stage, build_id)
 
         temporary_stage.replace(final_stage)
