@@ -1,8 +1,8 @@
 # WinDev Third-Party Notices Foundation
 
-**Overlay baseline:** `21f15a78ce9a533109a5d49a2236e1e9a73aba14`  
+**Overlay baseline:** `faade96158480e5d1f5ce2f861848481b6ec164e`  
 **Repository:** https://github.com/harshn05/WinDev-Builds  
-**Scope:** P4.1 common models/schema, P4.2 license-file discovery/collection, and P4.3.1 WinDev-Base discovery adapter.
+**Scope:** P4.1 common models/schema, P4.2 license-file discovery/collection, P4.3.1 WinDev-Base adapter, and P4.3.2 WinDev-MSYS2 adapter.
 
 This is a repository-relative cumulative overlay intended to be extracted at the repository root. It does not yet modify any builder lifecycle, other module adapter, or the Packager.
 
@@ -12,6 +12,7 @@ This is a repository-relative cumulative overlay intended to be extracted at the
 - `schemas/component-inventory.schema.json`: Draft 2020-12 inventory schema.
 - `engine/license_discovery.py`: conservative filename-based discovery and byte-preserving collection of candidate legal files.
 - `adapters/base.py`: WinDev-Base adapter for builder-managed packages.
+- `adapters/msys2.py`: WinDev-MSYS2 adapter based on the staged pacman local database.
 - `tests/`: unit tests for the common foundation, discovery engine, and Base adapter.
 
 ## P4.2 behavior
@@ -27,6 +28,14 @@ It recursively scans a staged module payload in deterministic path order, does n
 The adapter uses the manifest's package name, version, and source URL, and records the existing payload destination as evidence. A candidate legal file is associated with a package only when it lies beneath that package's unique directory destination. Shared destinations and file-style destinations are deliberately not used to infer legal-file ownership. Associated files remain `needs-review`; packages without an attributable legal file remain `unknown`. No SPDX expression or legal conclusion is inferred.
 
 **Known limitation:** this first adapter covers builder-managed packages represented in the Base build manifest and package configuration. It does not claim to inventory every pre-existing or manually maintained component in the Base payload. That broader coverage needs separate evidence and review before it can be asserted.
+
+## P4.3.2 WinDev-MSYS2 adapter
+
+`adapters.msys2.discover(module_root, manifest_path, build_context=None)` enumerates the staged `var/lib/pacman/local` database. Each local package record supplies the package name, installed version, upstream URL when present, and the `desc`/`files` evidence paths. The adapter cross-checks this complete staged package set against `installed_packages` in `Build-Manifest.json`; a mismatch is an error rather than a silently incomplete inventory. This includes installed dependencies, not just the explicit `requested_packages` targets.
+
+Candidate legal files are associated with a component only when the package's own pacman `files` record lists that exact payload-relative file and no second package claims the same path. Directory proximity alone is not used. Pacman's `%LICENSE%` metadata is treated only as a review signal; it is not converted into an SPDX expression. Packages with a declaration or an attributable legal file are marked `needs-review`; packages without either remain `unknown`. No legal conclusion is inferred.
+
+**Known limitations:** the adapter inventories package records present in the staged pacman local database. It does not discover untracked files, manually copied components outside pacman's database, or legal terms embedded in source files. These require separate discovery and review.
 
 ## Test
 
