@@ -1,8 +1,8 @@
 # WinDev Third-Party Notices Foundation
 
-**Overlay baseline:** `ff5ce5503f977197712038e2b5761c9d79c8e088`  
+**Overlay baseline:** `4c4cb1cfb249d34ae4011247ebebc670071ec6d8`  
 **Repository:** https://github.com/harshn05/WinDev-Builds  
-**Scope:** Cumulative P4.1 foundation, P4.2 license discovery, P4.3.1 Base, P4.3.2 MSYS2, P4.3.3 Python and P4.3.4 ToolChains adapter.
+**Scope:** Cumulative P4.1 foundation, P4.2 license discovery, and P4.3.1 through P4.3.5 module adapters.
 
 This overlay is repository-relative and should be extracted at the repository root.
 
@@ -12,20 +12,19 @@ This overlay is repository-relative and should be extracted at the repository ro
 - `adapters/msys2.py`: staged pacman local database, cross-checked against manifest, with exact file ownership.
 - `adapters/python.py`: staged WinPython runtime and `.dist-info` / `.egg-info` distributions.
 - `adapters/toolchains.py`: MinGW and MSVC in both modes, LLVM/Clang in Full mode.
+- `adapters/dotnet.py`: staged .NET SDK, shared frameworks, SDK-provided packs and Full-mode NuGet packages.
 
-## ToolChains adapter scope
+## P4.3.5 WinDev-DotNet adapter
 
-The adapter uses `Build-Manifest.json` identity/version/source information and independently verifies staged payload roots and identifying files:
+The adapter validates `Build-Manifest.json` and `NuGet/PackageInventory.json` independently. It checks the SDK version and build mode across the two files, then verifies the corresponding staged SDK/runtime/packs/package payload.
 
-- MinGW: `mingw64/` with compiler/version anchors.
-- MSVC: `msvc/` with toolset/setup anchors.
-- LLVM/Clang: `clang/`, required only in Full mode.
+Minimal mode inventories the SDK and staged shared frameworks, but does not invent NuGet packages because the builder intentionally leaves `NuGet/Packages` empty. Full mode additionally inventories each package listed in `PackageInventory.json`, verifies its package folder and `.nuspec` identity, and inspects NuGet license metadata. `<license type="expression">` values remain unverified metadata claims (`needs-review`); `<license type="file">` paths must be safe and exist within that package root. Candidate license files are attributed only within the exact package directory, shared framework directory or SDK pack directory.
 
-It associates candidate legal files only from within each component's own payload root. The module-level `accept_license_for_msvc.txt` is preserved as an informational notice, not a license acceptance record and not proof of consent. No license expression is inferred.
+The SDK-level `LICENSE.txt` and `ThirdPartyNotices.txt` remain attached to the SDK record. They are not assigned indiscriminately to every NuGet package. The project repository recorded in the manifest is build context, not an included runtime component, so it is not added to the shipped component inventory.
 
 ## Limitations
 
-This phase discovers only the three explicit ToolChains payloads. It does not enumerate every file-level dependency bundled within the toolchain trees, nor extract vendor-provided license metadata from compiler binaries, headers or arbitrary subdirectories beyond candidate legal filenames. Microsoft SDK / MSVC terms still require separate legal review. The builder's interactive or explicit opt-in process is not interpreted as a legal conclusion by the adapter.
+This phase does not inspect every file within the .NET SDK archive or extract per-assembly licensing information. It does not interpret free-form license URLs/text or declare legal compliance. Package and SDK metadata are evidence for review, not legal conclusions.
 
 ## Tests
 
@@ -41,4 +40,4 @@ Schema validation:
 python -c "import json, jsonschema; s=json.load(open('ThirdPartyNotices/schemas/component-inventory.schema.json', encoding='utf-8')); jsonschema.Draft202012Validator.check_schema(s); print('Schema OK')"
 ```
 
-No builder lifecycle, other module adapters, or Packager integration is changed in P4.3.4.
+No builder lifecycle or Packager integration is changed in P4.3.5.
