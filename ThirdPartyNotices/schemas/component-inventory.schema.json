@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/harshn05/WinDev-Builds/blob/main/ThirdPartyNotices/schemas/component-inventory.schema.json",
+  "title": "WinDev Third-Party Component Inventory",
+  "description": "Normalized inventory of third-party components actually present in a WinDev module payload. License conclusions must be evidence-based.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "module",
+    "build_id",
+    "build_mode",
+    "generated_at_utc",
+    "inventory_source",
+    "components"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "module": {
+      "enum": ["WinDev-Base", "WinDev-MSYS2", "WinDev-Python", "WinDev-ToolChains", "WinDev-DotNet"]
+    },
+    "build_id": { "type": "string", "minLength": 1 },
+    "build_mode": { "type": "string", "minLength": 1 },
+    "generated_at_utc": { "type": "string", "format": "date-time" },
+    "inventory_source": { "type": "string", "minLength": 1 },
+    "components": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/component" }
+    }
+  },
+  "$defs": {
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "not": { "anyOf": [
+        { "pattern": "^/" },
+        { "pattern": "^[A-Za-z]:" },
+        { "pattern": "(^|/)\\.\\.?(/|$)" },
+        { "pattern": "\\\\" }
+      ]}
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "component_id", "name", "version", "component_type", "module",
+        "source", "discovery", "license", "notices", "review_required"
+      ],
+      "properties": {
+        "component_id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": ["string", "null"] },
+        "component_type": { "type": "string", "minLength": 1 },
+        "module": {
+          "enum": ["WinDev-Base", "WinDev-MSYS2", "WinDev-Python", "WinDev-ToolChains", "WinDev-DotNet"]
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "url"],
+          "properties": {
+            "type": { "type": ["string", "null"] },
+            "url": { "type": ["string", "null"], "format": "uri" }
+          }
+        },
+        "discovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["method", "confidence", "evidence"],
+          "properties": {
+            "method": { "type": "string", "minLength": 1 },
+            "confidence": { "enum": ["verified", "probable", "unknown"] },
+            "evidence": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/relativePath" },
+              "uniqueItems": true
+            }
+          }
+        },
+        "license": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["status", "expression", "files"],
+          "properties": {
+            "status": { "enum": ["verified", "needs-review", "unknown"] },
+            "expression": { "type": ["string", "null"] },
+            "files": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/relativePath" },
+              "uniqueItems": true
+            }
+          }
+        },
+        "notices": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/relativePath" },
+          "uniqueItems": true
+        },
+        "review_required": { "type": "boolean" }
+      }
+    }
+  }
+}
