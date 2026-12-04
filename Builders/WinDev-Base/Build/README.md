@@ -133,8 +133,9 @@ A normal build follows these stages:
 5. **VS Code extensions:** Validates the frozen extension set, handles legacy VSIX-based layouts, and removes leftover installer files when a lock file is available.
 6. **Validation:** Validates the staged module and audits the tool inventory.
 7. **Manifest generation:** Writes the build manifest containing package versions, URLs, checksums, and installation results.
+8. **Third-party notices:** Discovers installed builder-managed packages from the candidate payload, collects candidate legal files byte-for-byte, and generates `ThirdPartyNotices/component-inventory.json` plus `ThirdPartyNotices/THIRD-PARTY-NOTICES.md`. These reports are created before publication; a notice-generation failure prevents publication.
 
-The original `WinDev-Base` directory is never modified.
+The third-party notices engine uses the repository's `ThirdPartyNotices` foundation. It uses `jsonschema` when available and a standard-library fallback otherwise, so the embedded builder runtime does not need pip-installed packages. The original `WinDev-Base` directory is never modified.
 
 ## Build Safety
 

@@ -3,6 +3,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,6 +43,10 @@ class ReportGenerationTests(unittest.TestCase):
 
     def test_schema_validation_accepts_inventory(self):
         validate_inventory_schema(self.inventory((self.component(),)))
+
+    def test_schema_validation_has_standard_library_fallback(self):
+        with patch.dict(sys.modules, {"jsonschema": None}):
+            validate_inventory_schema(self.inventory((self.component(),)))
 
     def test_empty_inventory_is_rendered(self):
         report = render_inventory_markdown(self.inventory())

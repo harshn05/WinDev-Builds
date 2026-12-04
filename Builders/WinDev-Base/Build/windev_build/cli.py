@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import shutil
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .archive import find_seven_zip
@@ -38,6 +40,56 @@ def _status(*, build_id, state, started_at, output_root, final_root, log_path,
         log_path=str(log_path.relative_to(output_root)),
         validation=validation or {"status": "not_run"}, error=error,
     )
+
+
+
+def _write_third_party_notices(
+    *, repo_root: Path, candidate_base: Path, build_id: str, full_mode: bool,
+    manifest_path: Path, build_dir: Path, logger,
+) -> None:
+    """Generate third-party notices inside the unpublished candidate payload."""
+    notices_source = repo_root / "ThirdPartyNotices"
+    if not notices_source.is_dir():
+        raise FileNotFoundError(f"ThirdPartyNotices foundation not found: {notices_source}")
+
+    # The notices foundation is a repository tool, not part of the module's
+    # source payload. Add it only to the builder process import path.
+    notices_path = str(notices_source.resolve())
+    if notices_path not in sys.path:
+        sys.path.insert(0, notices_path)
+
+    from adapters.base import discover as discover_base, load_package_specs
+    from engine.license_discovery import collect_legal_files
+    from engine.models import ComponentInventory
+    from engine.report import write_inventory_reports
+
+    package_specs = load_package_specs(build_dir / "config" / "packages.toml")
+    components = discover_base(
+        candidate_base, manifest_path, {"package_specs": package_specs}
+    )
+
+    output_dir = candidate_base / "ThirdPartyNotices"
+    collected = collect_legal_files(candidate_base, output_dir)
+    inventory = ComponentInventory(
+        module=MODULE,
+        build_id=build_id,
+        build_mode="full" if full_mode else "minimal",
+        generated_at_utc=(
+            datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+        ),
+        components=tuple(components),
+        inventory_source="staged-payload",
+    )
+    json_path, markdown_path = write_inventory_reports(
+        inventory, output_dir, collected_legal_files=collected,
+        schema_path=notices_source / "schemas" / "component-inventory.schema.json",
+    )
+    logger.info(
+        "Third-party notices generated: %d component(s), %d legal file(s)",
+        len(components), len(collected),
+    )
+    logger.info("Inventory: %s", json_path)
+    logger.info("Notices: %s", markdown_path)
 
 
 def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
@@ -202,7 +254,7 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
             logger.info("[7/7] Writing build manifest")
             manifest_path = write_manifest(
                 candidate_base, build_id, results, source_base, inventory,
-                build_status=final_state,
+                build_status="failed" if required_failures else "building",
             )
             if failures:
                 logger.warning("%d package(s) were not installed; see manifest.", len(failures))
@@ -226,6 +278,18 @@ def _run_build(args, *, build_dir: Path, repo_root: Path, output_root: Path,
                 else:
                     logger.warning("Diagnostic candidate preserved: %s", candidate_root)
                 return 10
+
+            logger.info("[8/8] Generating third-party notices in candidate payload")
+            _write_third_party_notices(
+                repo_root=repo_root, candidate_base=candidate_base,
+                build_id=build_id, full_mode=full_mode,
+                manifest_path=manifest_path, build_dir=build_dir, logger=logger,
+            )
+            # Mark the manifest completed only after notices have been generated.
+            manifest_path = write_manifest(
+                candidate_base, build_id, results, source_base, inventory,
+                build_status="completed",
+            )
 
             completed = _status(
                 build_id=build_id, state="completed", started_at=started_at,

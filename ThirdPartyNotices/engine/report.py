@@ -10,6 +10,8 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import re
+from datetime import datetime
+from urllib.parse import urlparse
 from typing import Iterable, Any
 
 from .models import ComponentInventory, ComponentRecord
@@ -55,6 +57,96 @@ def _legal_file_rows(records: Iterable[Any] | None) -> list[dict[str, Any]]:
     ))
 
 
+def _stdlib_schema_validate(instance: Any, schema: dict[str, Any], root: dict[str, Any], path: str = "$ ") -> None:
+    """Validate the JSON Schema keyword subset used by the checked-in schema.
+
+    This keeps the embedded WinDev-Base builder standard-library-only while
+    allowing jsonschema to provide full Draft 2020-12 validation when present.
+    """
+    if "$ref" in schema:
+        reference = schema["$ref"]
+        if not isinstance(reference, str) or not reference.startswith("#/"):
+            raise ValueError(f"unsupported schema reference at {path}: {reference!r}")
+        target: Any = root
+        for part in reference[2:].split("/"):
+            target = target[part.replace("~1", "/").replace("~0", "~")]
+        _stdlib_schema_validate(instance, target, root, path)
+        return
+
+    expected = schema.get("type")
+    if expected is not None:
+        expected_types = expected if isinstance(expected, list) else [expected]
+        checks = {
+            "object": lambda v: isinstance(v, dict),
+            "array": lambda v: isinstance(v, list),
+            "string": lambda v: isinstance(v, str),
+            "boolean": lambda v: isinstance(v, bool),
+            "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+            "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+            "null": lambda v: v is None,
+        }
+        if not any(checks[name](instance) for name in expected_types):
+            raise ValueError(f"{path} must have JSON type {expected_types}")
+
+    if "const" in schema and instance != schema["const"]:
+        raise ValueError(f"{path} must equal {schema['const']!r}")
+    if "enum" in schema and instance not in schema["enum"]:
+        raise ValueError(f"{path} must be one of {schema['enum']!r}")
+    if isinstance(instance, str):
+        if len(instance) < schema.get("minLength", 0):
+            raise ValueError(f"{path} is shorter than minLength")
+        if "pattern" in schema and re.search(schema["pattern"], instance) is None:
+            raise ValueError(f"{path} does not match required pattern")
+        if schema.get("format") == "date-time":
+            try:
+                datetime.fromisoformat(instance.replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ValueError(f"{path} is not a date-time") from exc
+        if schema.get("format") == "uri":
+            parsed = urlparse(instance)
+            if not parsed.scheme:
+                raise ValueError(f"{path} is not an absolute URI")
+
+    if isinstance(instance, dict):
+        missing = [key for key in schema.get("required", []) if key not in instance]
+        if missing:
+            raise ValueError(f"{path} is missing required properties: {missing}")
+        properties = schema.get("properties", {})
+        if schema.get("additionalProperties") is False:
+            extras = set(instance) - set(properties)
+            if extras:
+                raise ValueError(f"{path} contains additional properties: {sorted(extras)}")
+        for key, value in instance.items():
+            if key in properties:
+                _stdlib_schema_validate(value, properties[key], root, f"{path}.{key}")
+
+    if isinstance(instance, list):
+        item_schema = schema.get("items")
+        if item_schema is not None:
+            for index, value in enumerate(instance):
+                _stdlib_schema_validate(value, item_schema, root, f"{path}[{index}]")
+        if schema.get("uniqueItems") and len(instance) != len(set(instance)):
+            raise ValueError(f"{path} items must be unique")
+
+    if "anyOf" in schema:
+        errors = []
+        for option in schema["anyOf"]:
+            try:
+                _stdlib_schema_validate(instance, option, root, path)
+                break
+            except (ValueError, KeyError, TypeError) as exc:
+                errors.append(exc)
+        else:
+            raise ValueError(f"{path} does not match any allowed schema")
+    if "not" in schema:
+        try:
+            _stdlib_schema_validate(instance, schema["not"], root, path)
+        except (ValueError, KeyError, TypeError):
+            pass
+        else:
+            raise ValueError(f"{path} matches a forbidden schema")
+
+
 def validate_inventory_schema(
     inventory: ComponentInventory,
     schema_path: Path | None = None,
@@ -64,22 +156,20 @@ def validate_inventory_schema(
     ``jsonschema`` is an explicit validation dependency. It is imported lazily
     so model/discovery use remains standard-library-only.
     """
-    try:
-        import jsonschema
-    except ImportError as exc:
-        raise RuntimeError(
-            "JSON Schema validation requires the 'jsonschema' package"
-        ) from exc
-
     path = Path(schema_path) if schema_path is not None else (
         Path(__file__).resolve().parents[1] / "schemas" / "component-inventory.schema.json"
     )
     with path.open("r", encoding="utf-8") as stream:
         schema = json.load(stream)
-    jsonschema.Draft202012Validator.check_schema(schema)
-    jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker()).validate(
-        inventory.to_dict()
-    )
+    try:
+        import jsonschema
+    except ImportError:
+        _stdlib_schema_validate(inventory.to_dict(), schema, schema)
+    else:
+        jsonschema.Draft202012Validator.check_schema(schema)
+        jsonschema.Draft202012Validator(schema, format_checker=jsonschema.FormatChecker()).validate(
+            inventory.to_dict()
+        )
 
 
 def render_inventory_markdown(
