@@ -15,3 +15,6 @@ WinDev/
 # Legacy local packaging tools
 /Packager/oscdimg.exe
 /Packager/zstd.exe
+
+/WinDev-Base/_Tools/vscode/frozen-extensions/*
+!/WinDev-Base/_Tools/vscode/frozen-extensions/README.md
