@@ -4,6 +4,7 @@ import argparse
 import json
 import re
 import logging
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,6 +32,8 @@ class LifecycleTests(unittest.TestCase):
         self.source.mkdir(parents=True)
         (self.source / "README.md").write_text("ToolChains source docs", encoding="utf-8")
         (self.source / "accept_license_for_msvc.txt").write_text("Informational notice", encoding="utf-8")
+        repository_root = BUILD_DIR.parents[2]
+        shutil.copytree(repository_root / "ThirdPartyNotices", self.repo / "ThirdPartyNotices")
         self.output = self.root / "output"
         self.config = {
             "build": {"source_directory": "WinDev-ToolChains", "output_directory": "Build-Output"},
@@ -79,6 +82,8 @@ class LifecycleTests(unittest.TestCase):
                 raise RuntimeError("injected MSVC failure")
             destination.mkdir(parents=True, exist_ok=True)
             (destination / "setup_x64.bat").write_text("@echo off", encoding="utf-8")
+            (destination / "VC" / "Tools" / "MSVC" / "14.52").mkdir(parents=True)
+            (destination / "VC" / "Tools" / "MSVC" / "14.52" / "LICENSE.txt").write_bytes(b"MSVC legal text\r\n\x00")
             return {"toolset": "14.52", "sdk": "28000"}
 
         def fake_download_asset(asset, cache, logger):
@@ -92,6 +97,8 @@ class LifecycleTests(unittest.TestCase):
             (root / "bin").mkdir(parents=True)
             (root / "bin" / "clang.exe").write_bytes(b"clang")
             (root / "bin" / "clang-cl.exe").write_bytes(b"clang-cl")
+            (root / "share" / "licenses" / "llvm").mkdir(parents=True)
+            (root / "share" / "licenses" / "llvm" / "LICENSE.txt").write_bytes(b"LLVM legal text\r\n")
             (root / "lib").mkdir()
             (root / "lib" / "libomp.lib").write_bytes(b"omp")
 
@@ -100,6 +107,8 @@ class LifecycleTests(unittest.TestCase):
             (root / "bin").mkdir(parents=True)
             (root / "bin" / "gcc.exe").write_bytes(b"gcc")
             (root / "bin" / "g++.exe").write_bytes(b"g++")
+            (root / "share" / "licenses" / "mingw").mkdir(parents=True)
+            (root / "share" / "licenses" / "mingw" / "COPYING").write_bytes(b"MinGW legal text\r\n")
             (root / "mingwvars.bat").write_text("@echo off", encoding="utf-8")
 
         def fake_validate(module, full=False):
@@ -117,6 +126,11 @@ class LifecycleTests(unittest.TestCase):
             patch.object(cli, "extract_tar_zst", side_effect=fake_extract_tar),
             patch.object(cli, "extract_7z", side_effect=fake_extract_7z),
             patch.object(cli, "validate", side_effect=fake_validate),
+            patch.object(
+                cli, "_write_third_party_notices",
+                side_effect=RuntimeError("injected notices generation failure")
+                if fail_at == "notices" else cli._write_third_party_notices,
+            ),
         ):
             with patch.object(cli, "find_single_directory", side_effect=lambda root, name: next(root.rglob(name))):
                 def move_contents(source, destination):
@@ -144,7 +158,19 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(manifest["build_status"], "completed")
         self.assertFalse(manifest["license_notice"]["interpreted_as_acceptance"])
         self.assertFalse(manifest["license_notice"]["upstream_accept_license_flag_passed"])
-        self.assertTrue((stage / "WinDev-ToolChains" / "clang" / "bin" / "clang.exe").is_file())
+        module = stage / "WinDev-ToolChains"
+        self.assertTrue((module / "clang" / "bin" / "clang.exe").is_file())
+        notices = module / "ThirdPartyNotices"
+        inventory = json.loads((notices / "component-inventory.json").read_text(encoding="utf-8"))
+        self.assertEqual(inventory["module"], "WinDev-ToolChains")
+        self.assertEqual(inventory["build_mode"], "full")
+        self.assertEqual(inventory["build_id"], history["build_id"])
+        self.assertEqual(len(inventory["components"]), 3)
+        msvc_record = next(item for item in inventory["components"] if item["name"] == "Microsoft Visual C++ Build Tools")
+        self.assertIn("accept_license_for_msvc.txt", msvc_record["notices"])
+        self.assertNotIn("accept_license_for_msvc.txt", msvc_record["license"]["files"])
+        self.assertFalse(manifest["license_notice"]["interpreted_as_acceptance"])
+        self.assertTrue((notices / "THIRD-PARTY-NOTICES.md").is_file())
         self.assertTrue((self.source / "README.md").is_file())
         self.assertFalse((self.output / "Staging" / f".WinDev-ToolChains-{history['build_id']}.building").exists())
 
@@ -158,6 +184,18 @@ class LifecycleTests(unittest.TestCase):
         self.assertTrue((module / "mingw64" / "bin" / "gcc.exe").is_file())
         self.assertTrue((module / "msvc" / "setup_x64.bat").is_file())
         self.assertFalse((module / "clang").exists())
+        inventory = json.loads((module / "ThirdPartyNotices" / "component-inventory.json").read_text(encoding="utf-8"))
+        self.assertEqual(inventory["build_mode"], "minimal")
+        self.assertEqual(len(inventory["components"]), 2)
+
+    def test_notices_failure_records_failure_and_removes_candidate(self):
+        with self.assertRaisesRegex(RuntimeError, "injected notices generation failure"):
+            self._run_mocked_build(fail_at="notices")
+        history = json.loads(next((self.output / "Build-Status").glob("WinDev-ToolChains-*.json")).read_text(encoding="utf-8"))
+        self.assertEqual(history["status"], "failed")
+        self.assertIn("injected notices generation failure", history["error"])
+        self.assertFalse((self.output / "Staging" / f".{cli.MODULE}-{history['build_id']}.building").exists())
+        self.assertFalse((self.output / "Staging" / f"{cli.MODULE}-{history['build_id']}").exists())
 
     def test_explicit_license_opt_in_is_recorded(self):
         self.assertEqual(self._run_mocked_build(accept_license=True), 0)
