@@ -13,7 +13,8 @@ This is a repository-relative cumulative overlay intended to be extracted at the
 - `engine/license_discovery.py`: conservative filename-based discovery and byte-preserving collection of candidate legal files.
 - `adapters/base.py`: WinDev-Base adapter for builder-managed packages.
 - `adapters/msys2.py`: WinDev-MSYS2 adapter based on the staged pacman local database.
-- `tests/`: unit tests for the common foundation, discovery engine, and Base adapter.
+- `adapters/python.py`: WinDev-Python adapter based on staged WinPython runtime and distribution metadata.
+- `tests/`: unit tests for the common foundation and all implemented adapters.
 
 ## P4.2 behavior
 
@@ -36,6 +37,16 @@ The adapter uses the manifest's package name, version, and source URL, and recor
 Candidate legal files are associated with a component only when the package's own pacman `files` record lists that exact payload-relative file and no second package claims the same path. Directory proximity alone is not used. Pacman's `%LICENSE%` metadata is treated only as a review signal; it is not converted into an SPDX expression. Packages with a declaration or an attributable legal file are marked `needs-review`; packages without either remain `unknown`. No legal conclusion is inferred.
 
 **Known limitations:** the adapter inventories package records present in the staged pacman local database. It does not discover untracked files, manually copied components outside pacman's database, or legal terms embedded in source files. These require separate discovery and review.
+
+## P4.3.3 WinDev-Python adapter
+
+`adapters.python.discover(module_root, manifest_path, build_context=None)` inventories the staged WinPython distribution and installed Python distributions. It requires a completed WinDev-Python manifest with `minimal` or `full` build mode, runtime metadata, and the staged interpreter (`python/python.exe`). It discovers packages from `.dist-info/METADATA`, `.egg-info/PKG-INFO`, and legacy single-file `.egg-info` records. Duplicate records with the same normalized project name and version are consolidated while retaining metadata evidence.
+
+The manifest's `installed_packages` is treated as build-intent context only. Minimal builds intentionally list no additional pip packages even though WinPython ships preinstalled distributions; Full builds list requested top-level packages but not necessarily their transitive dependencies. The staged distribution metadata is therefore the source of truth for package presence, names, and versions. The WinPython runtime itself is represented as a separate component using manifest release metadata and the staged interpreter as evidence.
+
+A package source URL is recorded only when its own `direct_url.json` supplies one. A declared `License-Expression` is retained as an unverified metadata claim and remains `needs-review`; the free-form `License` field is not interpreted as an SPDX expression. License files are associated only when declared by `License-File` or found inside that distribution's own metadata directory. Neighboring package files and generic license filenames elsewhere in site-packages are not attributed by proximity.
+
+**Known limitations:** this adapter does not parse package `RECORD` files to map arbitrary installed files to a distribution, inspect licenses embedded in source files or wheels, infer PyPI project URLs, or determine whether metadata license declarations are legally complete or accurate. It does not claim that every Python component outside recognized distribution metadata has been found.
 
 ## Test
 
