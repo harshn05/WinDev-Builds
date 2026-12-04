@@ -5,7 +5,9 @@ The **WinDev-Base Builder** is the build and maintenance system for the [WinDev-
 It automates package resolution, downloading, caching, extraction, installation, validation, and build-manifest generation for the shared WinDev development environment.
 
 The builder is maintained separately from the runtime module. This keeps build scripts, the embedded Python runtime, tests, and temporary build infrastructure out of the distributed WinDev-Base payload.
-----------------------
+
+---
+
 ## Repository Structure
 
 ```text
@@ -163,6 +165,8 @@ Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --full
 
 Full mode includes all enabled packages, including optional packages.
 
+It also ensures that the configured frozen VS Code extensions are prepared and installed.
+
 ### Build with increased download concurrency
 
 ```cmd
@@ -179,6 +183,8 @@ Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --full --include-o
 
 In Full mode, optional package failures are normally recorded in the manifest without making the entire build fail. `--include-optional` makes optional package failures affect the build exit status.
 
+The VS Code frozen-extension workflow is an exception: in Full mode, failure to prepare, install, or verify the configured extensions causes the build to fail.
+
 ### Validate the existing Base module
 
 ```cmd
@@ -193,6 +199,8 @@ Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
 
 This is an explicit maintenance operation that resolves compatible extension versions, downloads their VSIX packages, and updates the frozen extension lock metadata.
 
+Use it when you deliberately want to refresh the frozen extension versions.
+
 ## Build Process
 
 A normal build follows these stages:
@@ -202,7 +210,7 @@ A normal build follows these stages:
 3. **Package resolution:** Resolves upstream package versions and downloadable assets.
 4. **Concurrent downloads:** Downloads selected packages using the configured worker limit.
 5. **Installation:** Extracts and installs packages into the staged module.
-6. **VS Code extensions:** Validates the frozen extension set and handles the configured frozen-extension workflow.
+6. **VS Code extensions:** Applies the build-mode-specific frozen-extension workflow.
 7. **Validation:** Validates the staged module and audits the tool inventory.
 8. **Manifest generation:** Writes package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
 9. **Publication:** Publishes the staged module only after validation succeeds.
@@ -235,17 +243,38 @@ The extension source of truth is:
 
 https://github.com/harshn05/my_vscode_extensions_list/blob/main/extensions.txt
 
-Run the explicit maintenance command:
+The builder maintains a frozen set of VS Code extensions under:
 
-```cmd
-Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
+```text
+WinDev-Base/_Tools/vscode/frozen-extensions/
 ```
 
-The command resolves compatible Windows x64 or universal Marketplace versions, downloads the VSIX packages, and generates SHA-256 metadata.
+The frozen payload contains extracted extension directories, a copy of `extensions.txt`, and `extensions.lock.json` with version and SHA-256 metadata.
+
+### Build-mode behaviour
+
+**Minimal builds**
+
+- Do not automatically freeze or download VS Code extensions.
+- If a frozen lock file already exists, the builder validates and installs the frozen extension payload.
+- Existing frozen extension data is reused. The Marketplace is not contacted to resolve new versions.
+
+**Full builds**
+
+- Treat Visual Studio Code and its configured frozen extensions as one complete component.
+- If `extensions.lock.json` is missing, the builder automatically freezes the configured extension list before installing the extensions.
+- If a lock file already exists, it is reused rather than refreshed.
+- The frozen extension payload is installed and validated as part of the Full build.
+
+**Failure handling**
+
+- If Full mode cannot freeze, install, or verify the configured extension set, the VS Code component is recorded as failed.
+- A Full build cannot be published with an incomplete or invalid VS Code extension set.
+- Minimal build behaviour remains unchanged.
 
 ### Persistent cache
 
-The freeze operation uses a persistent cache under:
+When extensions need to be frozen, the operation uses a persistent cache under:
 
 ```text
 Build-Output/Cache/VSCode/
@@ -259,17 +288,17 @@ VSIX cache entries are specific to the extension version and target platform. Be
 
 This cache is build-time data. It is separate from the frozen extension payload and can be deleted without deleting the installed frozen extensions. The cache will be recreated during a subsequent freeze operation.
 
-### Frozen extension payload
+### Explicit extension maintenance
 
-The frozen files are stored under:
+The explicit maintenance command remains available:
 
-```text
-WinDev-Base/_Tools/vscode/frozen-extensions/
+```cmd
+Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
 ```
 
-The directory contains extracted extension directories, a copy of `extensions.txt`, and `extensions.lock.json` with version and SHA-256 metadata.
+Use this command when you deliberately want to resolve newer compatible Marketplace versions and refresh the frozen extension set.
 
-Normal builds do not contact the Marketplace. If a lock file is present, the builder validates the frozen extension payload. Freezing extensions is an explicit maintenance operation because it updates versions and can download large files.
+The automatic Full-build workflow only creates the frozen set when its lock file is missing. It does not automatically refresh an existing lock.
 
 ## Build Output
 
