@@ -78,7 +78,7 @@ preserve = ["oh-my-posh.lua"]
 
 [packages.conemu]
 enabled = true
-required = false
+required = true
 source_type = "github_release"
 source = "ConEmu/ConEmu"
 asset_pattern = "^ConEmuPack\\..*\\.7z$"
