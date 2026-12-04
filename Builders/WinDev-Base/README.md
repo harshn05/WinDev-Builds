@@ -243,6 +243,24 @@ Builders\WinDev-Base\Build\Build.cmd freeze-vscode --repo-root "%CD%"
 
 The command resolves compatible Windows x64 or universal Marketplace versions, downloads the VSIX packages, and generates SHA-256 metadata.
 
+### Persistent cache
+
+The freeze operation uses a persistent cache under:
+
+```text
+Build-Output/Cache/VSCode/
+├── Marketplace/  # Cached Marketplace extension metadata
+└── VSIX/         # Cached VSIX packages
+```
+
+Marketplace metadata is reused for six hours by default. The interval can be changed through the `WINDEV_VSCODE_METADATA_CACHE_TTL` environment variable, specified in seconds.
+
+VSIX cache entries are specific to the extension version and target platform. Before reusing a cached VSIX, the builder verifies its file size and SHA-256 digest. Invalid or incomplete cache entries are downloaded again.
+
+This cache is build-time data. It is separate from the frozen extension payload and can be deleted without deleting the installed frozen extensions. The cache will be recreated during a subsequent freeze operation.
+
+### Frozen extension payload
+
 The frozen files are stored under:
 
 ```text
@@ -260,6 +278,7 @@ Generated files are stored in `Build-Output` at the repository root by default.
 ```text
 Build-Output/
 │
+├── Cache/        # Persistent caches, including VS Code Marketplace metadata and VSIX files
 ├── Downloads/    # Persistent package download cache
 ├── Logs/         # Build logs
 ├── Staging/      # Timestamped staged modules
@@ -299,7 +318,7 @@ Run the unit tests using a development Python interpreter:
 python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
 ```
 
-The tests cover package configuration, download caching, archive extraction, installation rules, inventory validation, and other build operations.
+The tests cover package configuration, download caching, archive extraction, installation rules, inventory validation, VS Code extension parsing, Marketplace resolution, and other build operations.
 
 The normal builder execution uses the embedded CPython runtime. A separate development interpreter is needed only when running the test suite through this command.
 
