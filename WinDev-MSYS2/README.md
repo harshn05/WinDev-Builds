@@ -1,3 +1,16 @@
+# WinDev-MSYS2
+
+WinDev-MSYS2 is the portable MSYS2 UCRT64 development environment
+used by WinDev for native Windows development.
+
+The environment can be created automatically using the
+[WinDev-MSYS2 Builder](../Builders/WinDev-MSYS2/README.md).
+
+The instructions below document the original manual setup
+and customization process. For new builds, the automated
+builder is the recommended approach.
+
+
 1. Install msys2 here
 2. Add the following content to /etc/profile
 
