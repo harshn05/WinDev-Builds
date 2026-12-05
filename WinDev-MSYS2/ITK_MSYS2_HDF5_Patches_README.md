@@ -59,7 +59,7 @@ ld.exe: cannot find -lhdf5_hl-shared
 
 ---
 
-# Root Cause
+## Root Cause
 
 The problematic library names were exported by ITK's installed CMake metadata.
 
@@ -89,24 +89,24 @@ These names eventually propagated into the project's CMake target dependencies a
 
 ---
 
-# The Three Patches
+## The Three Patches
 
-## Patch 1 — `ITKTargets-release.cmake`
+### Patch 1 — `ITKTargets-release.cmake`
 
-### File
+#### File
 
 ```text
 /ucrt64/lib/cmake/ITK/ITKTargets-release.cmake
 ```
 
-### Backup
+#### Backup
 
 ```bash
 cp /ucrt64/lib/cmake/ITK/ITKTargets-release.cmake \
    /ucrt64/lib/cmake/ITK/ITKTargets-release.cmake.bak
 ```
 
-### Change
+#### Change
 
 Replace:
 
@@ -122,7 +122,7 @@ IMPORTED_LINK_DEPENDENT_LIBRARIES_RELEASE "hdf5_cpp;hdf5;hdf5_hl"
 
 There are two affected dependency entries in this file.
 
-### Command
+#### Command
 
 ```bash
 sed -i \
@@ -132,22 +132,22 @@ sed -i \
 
 ---
 
-## Patch 2 — `ITKTargets.cmake`
+### Patch 2 — `ITKTargets.cmake`
 
-### File
+#### File
 
 ```text
 /ucrt64/lib/cmake/ITK/ITKTargets.cmake
 ```
 
-### Backup
+#### Backup
 
 ```bash
 cp /ucrt64/lib/cmake/ITK/ITKTargets.cmake \
    /ucrt64/lib/cmake/ITK/ITKTargets.cmake.bak
 ```
 
-### Change
+#### Change
 
 The `itkminc2` imported target contained:
 
@@ -163,7 +163,7 @@ INTERFACE_LINK_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl;..."
 
 The rest of the target definition is left unchanged.
 
-### Command
+#### Command
 
 ```bash
 sed -i \
@@ -173,36 +173,36 @@ sed -i \
 
 ---
 
-## Patch 3 — `ITKHDF5.cmake`
+### Patch 3 — `ITKHDF5.cmake`
 
 This was the **remaining live source** of the bad library names.
 
-### File
+#### File
 
 ```text
 /ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake
 ```
 
-### Backup
+#### Backup
 
 ```bash
 cp /ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake \
    /ucrt64/lib/cmake/ITK/Modules/ITKHDF5.cmake.bak
 ```
 
-### Original
+#### Original
 
 ```cmake
 set(ITKHDF5_LIBRARIES "hdf5_cpp-shared;hdf5-shared;hdf5_hl-shared")
 ```
 
-### Patched
+#### Patched
 
 ```cmake
 set(ITKHDF5_LIBRARIES "hdf5_cpp;hdf5;hdf5_hl")
 ```
 
-### Command
+#### Command
 
 ```bash
 sed -i \
@@ -212,7 +212,7 @@ sed -i \
 
 ---
 
-# Why All Three Patches Were Needed
+## Why All Three Patches Were Needed
 
 Initially, patching only the first two files appeared sufficient because searching the ITK CMake directory showed the old names only in backup files and `ITKHDF5.cmake`.
 
@@ -260,7 +260,7 @@ Patching `ITKHDF5.cmake` removes the final live source of those names.
 
 ---
 
-# Clean Reconfiguration Is Required
+## Clean Reconfiguration Is Required
 
 After changing installed CMake package metadata, the existing CMake build directory must be discarded.
 
@@ -290,11 +290,11 @@ Use the project's normal CMake configuration options as required.
 
 ---
 
-# Verification
+## Verification
 
 After a clean configure, verify that the bad names are gone.
 
-## 1. Search the generated CMake files
+### 1. Search the generated CMake files
 
 ```bash
 grep -R -n \
@@ -310,7 +310,7 @@ No output
 
 ---
 
-## 2. Inspect the generated linker libraries
+### 2. Inspect the generated linker libraries
 
 ```bash
 grep -oE -- '-lhdf5[^ ]*' CMakeFiles/EvoSim.rsp
@@ -334,7 +334,7 @@ There should be **no**:
 
 ---
 
-## 3. Verify the installed HDF5 libraries
+### 3. Verify the installed HDF5 libraries
 
 ```bash
 ls /ucrt64/lib/libhdf5*
@@ -355,7 +355,7 @@ libhdf5_hl.dll.a
 
 ---
 
-# Result
+## Result
 
 After the three patches and a clean CMake configuration:
 
@@ -391,7 +391,7 @@ CMakeFiles/*.rsp
 
 ---
 
-# Previous Workaround — No Longer Required
+## Previous Workaround — No Longer Required
 
 Before fixing the ITK package metadata, the generated `build.ninja` had to be patched manually:
 
@@ -409,7 +409,7 @@ The problem is better fixed at the installed ITK CMake package metadata level.
 
 ---
 
-# Rollback
+## Rollback
 
 All three original files were backed up before modification.
 
@@ -430,7 +430,7 @@ Then remove the CMake build directory and configure again.
 
 ---
 
-# WinDev Integration
+## WinDev Integration
 
 For WinDev, these patches can be applied once to the packaged MSYS2/ITK environment.
 
@@ -452,7 +452,7 @@ This keeps the workaround at the environment/package layer rather than polluting
 
 ---
 
-# Files Patched
+## Files Patched
 
 | File | Purpose | Change |
 |---|---|---|
