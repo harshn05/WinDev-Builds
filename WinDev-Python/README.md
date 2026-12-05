@@ -1,6 +1,6 @@
 1. Download and extract latest recommended WinPython (slim) in this folder.
 2. python -m pip install --upgrade pip
-3. 3. pip install mayavi art pyvista mkdocs-material pyside6 pyinstaller pytz
+3. pip install mayavi art pyvista mkdocs-material pyside6 pyinstaller pytz
 4. This folder roughly looks like this:
 
 
