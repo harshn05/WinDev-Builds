@@ -43,7 +43,30 @@ Retain the extracted MSYS2 work directory for debugging:
 Builders\WinDev-MSYS2\Build\Build.cmd build --keep-work
 ```
 
-Minimal mode skips configured package installation, ITK/HDF5 patches, MINC2 runtime correction, ~~and the WinDev profile loader~~. Full mode performs the existing 96-package workflow and all integrations. Both modes run the existing two `pacman --noconfirm -Syuu` system-update passes. The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
+Minimal mode skips configured package installation, ITK/HDF5 patches, and MINC2 runtime correction. Full mode performs the existing 96-package workflow and all integrations. Both modes run the existing two `pacman --noconfirm -Syuu` system-update passes and install the WinDev profile loader. The builder does not modify the source `WinDev-MSYS2` directory in the repository. It assembles the runtime in a separate work directory and publishes a completed build under `Build-Output\Staging`.
+
+### Build modes
+
+The builder supports two modes:
+
+| Operation | Minimal | Full |
+|---|---|---|
+| Download MSYS2 installer | Yes | Yes |
+| Extract fresh MSYS2 runtime | Yes | Yes |
+| Initialize MSYS2 shell | Yes | Yes |
+| Two system-update passes | Yes | Yes |
+| Install configured package targets | No | Yes |
+| Query installed package inventory | Yes | Yes |
+| ITK/HDF5 CMake metadata patches | Skipped | Applied |
+| MINC2 runtime DLL correction | Skipped | Applied |
+| WinDev profile loader | Installed | Installed |
+| Runtime validation | Minimal paths | Full paths |
+| Third-party component inventory | Generated | Generated |
+| Third-party notices | Generated | Generated |
+
+The Minimal build is intended to provide a clean, initialized MSYS2 base runtime. The Full build adds the configured WinDev development packages and the associated ITK runtime integrations.
+
+The WinDev profile loader is installed in both modes. It connects the MSYS2 shell to the custom profile supplied by WinDev-Base when `WINDEV_BASE` is available.
 
 ## Package inventory
 
@@ -139,17 +162,48 @@ The builder performs this repair after the HDF5 metadata patches and before runt
 3. Configure the temporary pacman download settings and persistent cache.
 4. Initialize the MSYS2 shell.
 5. Run two fresh-shell `pacman -Syuu` update passes.
-6. Install all configured package targets in one pacman transaction.
+6. Install all configured package targets in one pacman transaction in Full mode. Minimal mode skips package installation.
 7. Query the installed package inventory.
 8. Restore the original `pacman.conf` byte-for-byte and remove the temporary cache junction when the pacman configuration context exits.
-9. Apply and verify all three ITK/HDF5 CMake metadata patches, retaining `.bak` backups.
-10. Copy `libitkminc2.dll` into `ucrt64/bin`, retaining the original DLL and `libitkminc2.dll.a` in `ucrt64/lib`.
-11. Install the WinDev MSYS2 profile loader.
+9. In Full mode, apply and verify all three ITK/HDF5 CMake metadata patches, retaining `.bak` backups.
+10. In Full mode, copy `libitkminc2.dll` into `ucrt64/bin`, retaining the original DLL and `libitkminc2.dll.a` in `ucrt64/lib`.
+11. Install the WinDev MSYS2 profile loader in both Minimal and Full modes.
 12. Validate the extracted runtime and verify all requested package targets against the pacman inventory.
-13. Copy the runtime into a temporary staging candidate, verify the staged MINC2 DLL copy, and write its build manifest.
-14. Validate the staged copy, then atomically publish it as a timestamped completed build.
+13. Copy the runtime into a temporary staging candidate, verify the staged MINC2 DLL copy when applicable, and write its build manifest.
+14. Validate the staged copy, generate the third-party component inventory and notices, write the staging completion marker, and publish it as a timestamped completed build.
 
 The local pacman package database is retained in the staged runtime. The downloaded package archive cache is stored separately under `Build-Output`.
+
+## Third-party notices
+
+Every completed WinDev-MSYS2 build includes a generated `ThirdPartyNotices` directory inside the staged runtime:
+
+```text
+WinDev-MSYS2/
+└── ThirdPartyNotices/
+    ├── component-inventory.json
+    ├── THIRD-PARTY-NOTICES.md
+    └── ...
+```
+
+The builder uses the repository-level `ThirdPartyNotices` foundation. It imports the shared MSYS2 discovery adapter, legal-file collection logic, inventory model, and report generator.
+
+The inventory is generated from the staged MSYS2 payload, not from the original repository source directory. This ensures that the notices describe the runtime candidate that is actually being prepared for publication.
+
+The generated inventory records:
+
+- Module name (`WinDev-MSYS2`)
+- Build ID
+- Build mode (`minimal` or `full`)
+- UTC generation timestamp
+- Discovered third-party components
+- Inventory source (`staged-payload`)
+
+The discovery adapter reads the staged package inventory and build manifest to identify components. Legal files are collected from the staged payload and the shared report generator writes the machine-readable inventory and Markdown notices.
+
+Third-party notices generation is part of the build pipeline. If the shared foundation, adapter, schema, or report generation fails, the candidate is not published as a completed build.
+
+The generated notices are included in the final runtime and are not written into the repository source directory.
 
 ## Output layout
 
@@ -174,6 +228,7 @@ Build-Output/
 │       ├── Build-Status.json
 │       └── WinDev-MSYS2/
 │           ├── Build-Manifest.json
+│           ├── ThirdPartyNotices/
 │           ├── ucrt64/bin/libitkminc2.dll                (runtime copy)
 │           └── ucrt64/
 │               └── lib/
@@ -188,15 +243,17 @@ Build-Output/
         └── <build-id>/                      (removed by default)
 ```
 
-Each build receives a timestamp-based ID. If an ID already exists, a numeric suffix is added.
+Each build receives a timestamp-based ID. If an ID already exists in the staging directory or build-status history, a numeric suffix is added.
 
 ## Build lifecycle
 
 Persistent status records are stored in `Build-Output\Build-Status`. Possible values are `building`, `completed`, `failed`, `cancelled`, and `abandoned`.
 
-Staging uses a hidden temporary directory named `.WinDev-MSYS2-<build-id>.building`. The candidate is copied and validated before a same-volume rename publishes the final timestamped directory. Only completed builds are published under the normal `WinDev-MSYS2-<build-id>` name.
+Staging uses a hidden temporary directory named `.WinDev-MSYS2-<build-id>.building`. The candidate is copied and validated before a same-volume directory rename publishes the final timestamped directory. The staged candidate includes its own `Build-Status.json` completion marker. The persistent build-status history is updated to `completed` after publication.
 
-If the build fails or is cancelled with Ctrl+C, the temporary staging candidate is removed and the status record is retained with the failure or cancellation reason. The extracted work directory is removed by default. Use `--keep-work` to retain it for debugging after a normally recorded success, failure, or cancellation. The persistent pacman cache is retained regardless of build outcome.
+If the build fails or is cancelled with Ctrl+C before publication, the temporary staging candidate is removed and the status record is retained with the failure or cancellation reason. The extracted work directory is removed by default. Use `--keep-work` to retain it for debugging after a normally recorded success, failure, or cancellation. The persistent pacman cache is retained regardless of build outcome.
+
+The builder writes the completed staging directory before writing the terminal `completed` status to build history. If this final history update fails, the command reports an error and attempts to record a failed status. Since publication has already occurred, the completed staging directory may remain even though the build command reports failure. Check both the staging directory and build-status history when investigating this particular failure.
 
 ## Build locking and concurrency
 
@@ -216,17 +273,22 @@ Run:
 Builders\WinDev-MSYS2\Build\Build.cmd clean
 ```
 
-Cleanup acquires the same lock before modifying artifacts. It removes abandoned temporary `.building` staging candidates and individual abandoned or orphaned work directories. It preserves completed staging builds, the persistent pacman cache, downloads, logs, status history, and work directories retained with `--keep-work` after a recorded terminal build state.
+Cleanup acquires the same lock before modifying artifacts. It removes abandoned temporary `.building` staging candidates and individual abandoned or orphaned work directories. It also removes a final staging directory associated with a build history record still marked `building`, when that directory matches the expected build path.
+
+It preserves completed staging builds, the persistent pacman cache, downloads, logs, status history, and work directories retained with `--keep-work` after a recorded terminal build state.
 
 The package cache is deliberately excluded from `clean`. Remove it manually only when you intentionally want to reclaim the space and accept that future builds may need to download those package archives again.
 
 ## Validation
 
-The `validate` action currently validates the repository's `WinDev-MSYS2` source directory:
+The `validate` action validates the repository's `WinDev-MSYS2` source directory. It supports both Minimal and Full validation:
 
 ```bat
 Builders\WinDev-MSYS2\Build\Build.cmd validate
+Builders\WinDev-MSYS2\Build\Build.cmd validate --full
 ```
+
+Minimal validation checks the initialized MSYS2 base runtime. Full validation additionally checks the configured WinDev toolchain inventory and requested package targets.
 
 The build process separately validates both the extracted runtime and the staged runtime before publishing.
 
