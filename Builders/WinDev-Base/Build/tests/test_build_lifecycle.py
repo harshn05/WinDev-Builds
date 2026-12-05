@@ -9,6 +9,12 @@ from argparse import Namespace
 from pathlib import Path
 from unittest.mock import patch
 
+import sys
+
+BUILD = Path(__file__).resolve().parents[1]
+if str(BUILD) not in sys.path:
+    sys.path.insert(0, str(BUILD))
+
 from windev_build.cli import _run_build, _write_third_party_notices
 from windev_build.models import Package, ResolvedPackage
 

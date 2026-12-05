@@ -10,6 +10,12 @@ import zipfile
 from unittest.mock import patch
 from pathlib import Path
 
+import sys
+
+BUILD = Path(__file__).resolve().parents[1]
+if str(BUILD) not in sys.path:
+    sys.path.insert(0, str(BUILD))
+
 from windev_build.archive import extract_archive
 from windev_build.installer import merge_tree, _copy_selected, _find_windows_terminal_root, install_package
 from windev_build.config import load_config
