@@ -192,7 +192,28 @@ The principles behind WinDev-Base have evolved from years of practical use:
 - **Evolution:** Allow the environment to grow and change as development requirements evolve.
 - **Reproducibility:** Use the builder system to make the accumulated environment easier to maintain and distribute.
 
-## 9. A Personal Development Environment, Built Over Time
+## 9. Portability and Environment Activation
+
+Portability is an important part of the WinDev design.
+
+WinDev-Base is organized as a self-contained runtime module, with its tools, configurations, helper scripts, and supporting files maintained within its directory structure.
+
+Rather than relying on every tool being installed system-wide or individually configured through Windows settings, WinDev uses dedicated environment loaders to make the required tools available when needed.
+
+The environment loaders:
+
+- Locate the relevant WinDev modules and their runtime directories.
+- Configure environment variables such as `PATH`, compiler variables, and development include and library paths.
+- Initialize the required compiler or language environment.
+- Provide convenient entry points for activating different development workflows.
+
+For example, the MSVC, MinGW, and Clang loaders initialize their respective compiler environments. The Python loader locates the WinDev-Python module and configures the bundled WinPython environment.
+
+These scripts configure the active command environment rather than using the Windows system-wide PATH as their primary configuration mechanism. This keeps environment activation tied to the development session in which it is needed.
+
+The exact portability of an individual component still depends on its upstream distribution and runtime requirements. WinDev's approach is to keep the environment's own configuration and integration logic together, while allowing independently maintained modules to be located through the WinDev module structure.
+
+## 10. A Personal Development Environment, Built Over Time
 
 WinDev-Base began as a small personal collection of terminals and useful tools.
 
