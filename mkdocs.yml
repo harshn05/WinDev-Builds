@@ -50,6 +50,8 @@ plugins:
         pdf:
           enabled: !ENV [MKDOCS_EXPORTER_PDF, false]
           concurrency: 2
+          stylesheets:
+            - tools/docs/pdf.css
           books:
             - output: pdf/WinDev-Documentation.pdf
               toc:
