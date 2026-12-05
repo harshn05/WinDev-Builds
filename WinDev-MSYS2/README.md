@@ -56,7 +56,7 @@ fi
 # End of WinDev Custom Profile Loader
 # ============================================================
 ```
-3. Update pacman -Syu (do it 2-3 times)
+3. Update with pacman -Syu (do it 2-3 times)
 4. Install these packages
 
 ```bash
