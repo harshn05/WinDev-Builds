@@ -30,15 +30,24 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-          cache-dependency-path: requirements-docs.txt
+          cache-dependency-path: |
+            requirements-docs.txt
+            requirements-docs-pdf.txt
 
       - name: Install documentation dependencies
-        run: python -m pip install -r requirements-docs.txt
+        run: |
+          python -m pip install -r requirements-docs.txt
+          python -m pip install -r requirements-docs-pdf.txt
+
+      - name: Install Chromium for PDF export
+        run: python -m playwright install --with-deps --only-shell chromium
 
       - name: Discover and stage repository Markdown
         run: python tools/docs/build_docs.py
 
-      - name: Build documentation site
+      - name: Build documentation site and reference PDF
+        env:
+          MKDOCS_EXPORTER_PDF: "true"
         run: mkdocs build --strict --site-dir site
 
       - name: Upload GitHub Pages artifact

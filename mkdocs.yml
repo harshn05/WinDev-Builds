@@ -45,3 +45,12 @@ markdown_extensions:
 
 plugins:
   - search
+  - exporter:
+      formats:
+        pdf:
+          enabled: !ENV [MKDOCS_EXPORTER_PDF, false]
+          concurrency: 2
+          books:
+            - output: pdf/WinDev-Documentation.pdf
+              toc:
+                enabled: true
