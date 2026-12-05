@@ -1,6 +1,16 @@
 # WinDev-ToolChains
 
-This module contains the compiler toolchains used by WinDev on Windows x64.
+## Overview
+
+WinDev-ToolChains provides three compiler toolchain environments:
+
+- **Clang / LLVM:** MSVC-compatible Clang toolchain. It can also be used with MinGW, using [loadenv_ClangMinGW.cmd](../WinDev-Base/_Toolchains/loadenv_ClangMinGW.cmd)
+- **MinGW-w64:** GCC-based Windows toolchain using the UCRT runtime.
+- **MSVC:** Portable Microsoft C/C++ compiler and Windows SDK.
+
+The ToolChains Builder prepares these environments from their
+respective upstream distributions and records release information
+and SHA-256 hashes in `Build-Manifest.json`.
 
 ```text
 WinDev-ToolChains/
