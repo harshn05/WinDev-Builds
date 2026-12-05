@@ -16,6 +16,16 @@ It is designed around independently maintained runtime modules. Each module can 
 
 ---
 
+## WinDev Reference Manual
+
+The complete WinDev documentation is also available as a single PDF for offline reading, printing, and reference.
+
+**[Download the WinDev Reference Manual (PDF)](https://harshn05.github.io/WinDev-Builds/pdf/WinDev-Documentation.pdf)**
+
+The PDF is regenerated and published automatically with the documentation website.
+
+---
+
 ## The Story Behind WinDev
 
 WinDev did not begin as a project to build a portable Windows development environment. Its origins go back to my personal development workflow and the practical requirements of my PhD research.
