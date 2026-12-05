@@ -1,6 +1,6 @@
 # Portable Development Tools & Directory Reference
 
-This repository/directory houses a portable Windows development environment (`Programs/`). It is organized using a clean, modular architecture that separates full software packages from direct command-line launchers and standalone binaries.
+This directory contains a portable Windows development environment (`Programs/`). It is organized using a clean, modular architecture that separates full software packages from direct command-line launchers and standalone binaries.
 
 ---
 
