@@ -127,7 +127,7 @@ It includes tools for building, testing, code analysis, documentation, editing, 
 
 Examples include CMake, Conan, Cppcheck, Doxygen, SWIG, Neovim, Helix, Visual Studio Code, ripgrep, fd, fzf, Yazi, Ninja, and several other utilities.
 
-The wrapper scripts provide convenient command entry points without requiring every executable directory to be added individually to the system PATH.
+The wrapper scripts provide convenient command entry points without requiring every executable's directory to be added individually to the system PATH.
 
 ### Environment Loaders
 
