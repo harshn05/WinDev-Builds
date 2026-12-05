@@ -102,6 +102,8 @@ set "NUGET_PACKAGES=%NUGET_ROOT%\Packages"
 set "NUGET_HTTP_CACHE_PATH=%NUGET_ROOT%\HttpCache"
 
 set "NUGET_PLUGINS_CACHE_PATH=%NUGET_ROOT%\PluginsCache"
+
+set "NUGET_SCRATCH=%LOCALAPPDATA%\NuGet\Scratch"
 ```
 
 Consequently, the .NET SDK uses the `NuGet/Packages` directory inside WinDev-DotNet instead of the default user-profile NuGet package directory.
