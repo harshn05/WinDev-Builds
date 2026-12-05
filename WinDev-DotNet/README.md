@@ -351,9 +351,10 @@ The intended workflow is:
 
 1. Initialize the .NET environment using `loadenv_DotNet.cmd`.
 2. Perform the first online compilation to populate the portable NuGet package cache.
-3. Retain `NuGet/Packages` with the WinDev-DotNet module.
-4. Disconnect from the internet.
-5. Compile MicrostructureStudio again using the same project dependency configuration.
+3. When using the automated builder, a minimal build does not include restored NuGet packages. Perform an online restore/build before attempting offline compilation. Alternatively, use `build --full` to populate the portable NuGet cache during module creation.
+4. Retain `NuGet/Packages` with the WinDev-DotNet module.
+5. Disconnect from the internet.
+6. Compile MicrostructureStudio again using the same project dependency configuration.
 
 If all required packages and SDK components are already available locally, the project can restore from the portable cache and compile without contacting NuGet.org.
 
