@@ -69,6 +69,7 @@ WinDev-DotNet/
     ├── Packages/
     └── PluginsCache/
 ```
+The NuGet scratch directory is not stored here; it remains user-local at `%LOCALAPPDATA%\NuGet\Scratch`.
 
 The `NuGet` directory is not part of the extracted SDK archive. It is the portable NuGet package environment created and populated through normal project compilation.
 
