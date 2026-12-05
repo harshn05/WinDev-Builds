@@ -22,3 +22,6 @@ WinDev/
 # Generated documentation website
 /docs/
 /site/
+
+# .cache of mkdocs pdf exporter
+/.cache/
