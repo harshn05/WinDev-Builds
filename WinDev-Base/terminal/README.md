@@ -1,3 +1,5 @@
+# Windows Terminal
+
 1. Download and extract latest windows terminal from here https://github.com/microsoft/terminal/releases/latest  (with _x64.zip suffix)
 2. Put empty .portable file in the root directory
 3. Replace settings.json file available in settings folder with the one provided here. Final folder structure should look like
@@ -7,8 +9,8 @@
 |---|---|---|---|---|
 | 0 | .portable | file | 2 B | a month ago |
 | 1 | CascadiaCode.ttf | file | 736.1 kB | a month ago |
-| 2 | CascadiaCodeItalic.ttf | file | 540.8 kB | a month ago |
-| 3 | CascadiaMono.ttf | file | 714.8 kB | a month ago |
+| 2 | CascadiaCodeItalic.ttf | file | 540.1 kB | a month ago |
+| 3 | CascadiaMono.ttf | file | 714.6 kB | a month ago |
 | 4 | CascadiaMonoItalic.ttf | file | 524.3 kB | a month ago |
 | 5 | Images | dir | 8.1 kB | a month ago |
 | 6 | Microsoft.Terminal.Control.dll | file | 1.6 MB | a month ago |
@@ -33,4 +35,3 @@
 | 25 | resources.pri | file | 11.9 MB | a month ago |
 | 26 | settings | dir | 4.0 kB | a month ago |
 | 27 | wt.exe | file | 141.6 kB | a month ago |
-
