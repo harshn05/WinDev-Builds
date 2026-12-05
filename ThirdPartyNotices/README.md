@@ -38,3 +38,30 @@ Run from the repository root:
 ```cmd
 python -m unittest discover -s ThirdPartyNotices\tests -v
 ```
+
+## Automatic Third-Party Notices Maintenance
+
+WinDev's Third-Party Notices system is designed to discover third-party components from the actual staged runtime payload during each build. Therefore, the generated licensing inventory and notices are refreshed automatically as the composition of a module changes.
+
+### Expected Behaviour
+
+- **New dependencies:** When a new third-party component is added and included in the staged runtime payload, it is discovered during the next build.
+- **Removed dependencies:** When a component is removed from the staged payload, it is excluded from the newly generated inventory.
+- **Version updates:** When an existing component is upgraded or downgraded, the newly available version information is reflected in the generated inventory.
+- **License and notice files:** Available original license, copyright and notice files are collected and preserved as part of the generated output.
+- **Regeneration:** The inventory and `THIRD-PARTY-NOTICES.md` are regenerated during the normal build process. Manual maintenance of the generated inventory is not required for routine dependency additions, removals or version changes.
+
+### Important Limitations
+
+Automatic discovery does not constitute automatic legal verification.
+
+- Missing or ambiguous license metadata may require manual investigation.
+- Changes in upstream license terms are not automatically interpreted or legally evaluated.
+- The presence of a license or notice file does not, by itself, establish that all redistribution obligations have been satisfied.
+- Any licensing information that cannot be reliably discovered remains subject to manual review.
+
+### Operational Principle
+
+**The staged runtime payload is the primary source for third-party component discovery.** Consequently, the generated notices reflect the dependencies actually included in the build, rather than relying exclusively on a manually maintained package list.
+
+This mechanism keeps third-party inventories synchronized with routine module changes while retaining human review as the final authority for licensing and compliance decisions.
