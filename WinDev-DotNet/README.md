@@ -69,6 +69,7 @@ WinDev-DotNet/
     ├── Packages/
     └── PluginsCache/
 ```
+
 The NuGet scratch directory is not stored here; it remains user-local at `%LOCALAPPDATA%\NuGet\Scratch`.
 
 The `NuGet` directory is not part of the extracted SDK archive. It is the portable NuGet package environment created and populated through normal project compilation.
@@ -187,14 +188,12 @@ An offline compilation is therefore possible once the required packages have bee
 
 After the manual setup was working reliably, an independent builder was introduced to automate the creation and maintenance of WinDev-DotNet.
 
-The builder reproduces the same basic idea:
+The builder supports two build modes:
 
-- Obtain the official .NET SDK binary distribution.
-- Extract it into a clean staging directory.
-- Restore MicrostructureStudio dependencies into a portable NuGet cache.
-- Retain the existing package versions needed by the project.
-- Validate the SDK and package inventory.
-- Publish a completed timestamped module.
+- **Minimal mode (default):** Obtains and stages the official .NET SDK binary distribution. Creates the portable NuGet directory layout, but does not restore, update or install NuGet packages. `NuGet/Packages` remains empty.
+- **Full mode (`--full`):** Performs the baseline and latest-stable dependency workflows for MicrostructureStudio and populates the portable NuGet package cache.
+
+Both modes validate the SDK and publish a completed timestamped module.
 
 The builder does not install .NET system-wide, modify the Windows registry, or modify the MicrostructureStudio source repository.
 
@@ -222,9 +221,9 @@ SDK patch versions are not hardcoded in the builder configuration.
 
 ### 3.2 NuGet dependency handling
 
-The builder uses a temporary copy of the MicrostructureStudio project file.
+NuGet dependency restoration and updates are performed only in **full mode (`--full`)**.
 
-It performs two dependency workflows:
+The builder uses a temporary copy of the MicrostructureStudio project file and performs two dependency workflows:
 
 1. **Baseline restore:** Restores the project exactly as authored, including its current direct and transitive dependencies and runtime-specific packages.
 2. **Latest-stable update:** Updates direct package references and resolves the latest stable compatible transitive dependency versions.
@@ -237,6 +236,8 @@ The builder does not silently modify the original MicrostructureStudio `.csproj`
 
 This separation allows the existing project to continue using its current dependency versions while the module also carries the latest-stable dependency environment.
 
+In minimal mode, none of these NuGet restore or update operations are performed.
+
 ### 3.3 Builder commands
 
 Run from the WinDev-Builds repository root:
@@ -245,6 +246,8 @@ Run from the WinDev-Builds repository root:
 Builders\WinDev-DotNet\Build\Build.cmd plan
 
 Builders\WinDev-DotNet\Build\Build.cmd build
+
+Builders\WinDev-DotNet\Build\Build.cmd build --full
 
 Builders\WinDev-DotNet\Build\Build.cmd validate
 
@@ -285,6 +288,8 @@ Build-Output/
             │   └── PackageInventory.json
             └── Build-Manifest.json
 ```
+
+In minimal mode, `NuGet/Packages` is created but remains empty. In full mode, it contains the restored baseline and latest-stable package graphs, along with retained complete package versions.
 
 The original runtime source directory is not modified by the builder.
 
