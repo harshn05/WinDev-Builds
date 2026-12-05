@@ -18,3 +18,7 @@ WinDev/
 
 /WinDev-Base/_Tools/vscode/frozen-extensions/*
 !/WinDev-Base/_Tools/vscode/frozen-extensions/README.md
+
+# Generated documentation website
+/docs/
+/site/
