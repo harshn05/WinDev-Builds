@@ -52,7 +52,16 @@ plugins:
           concurrency: 2
           stylesheets:
             - tools/docs/pdf.css
+          covers:
+            front: covers/front.html.j2
+          header:
+            left: "{site_name}"
+            right: "{page_title}"
+          footer:
+            left: "Dr. Harsh Kumar Narula"
+            right: "Page {page} of {pages}"
           books:
             - output: pdf/WinDev-Documentation.pdf
+              covers: limits
               toc:
                 enabled: true

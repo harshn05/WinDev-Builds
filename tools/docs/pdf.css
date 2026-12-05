@@ -1,6 +1,54 @@
-/* PDF-only pagination rules for MkDocs Exporter.
-   Keep section headings with the content that follows them, and avoid
-   splitting compact code/table blocks across printed pages. */
+/* PDF-only pagination and running header/footer styling. */
+
+@page {
+  size: A4;
+  margin: 2.0cm 1.8cm 2.0cm;
+
+  @top-left {
+    color: #34456b;
+    font-family: "DejaVu Sans", Arial, sans-serif;
+    font-size: 8pt;
+    font-weight: 700;
+    border-bottom: 0.6pt solid #cbd5e8;
+    padding-bottom: 5pt;
+  }
+
+  @top-right {
+    color: #65738f;
+    font-family: "DejaVu Sans", Arial, sans-serif;
+    font-size: 7.5pt;
+    border-bottom: 0.6pt solid #cbd5e8;
+    padding-bottom: 5pt;
+  }
+
+  @bottom-left {
+    color: #65738f;
+    font-family: "DejaVu Sans", Arial, sans-serif;
+    font-size: 7.5pt;
+    border-top: 0.6pt solid #cbd5e8;
+    padding-top: 5pt;
+  }
+
+  @bottom-right {
+    color: #34456b;
+    font-family: "DejaVu Sans", Arial, sans-serif;
+    font-size: 8pt;
+    font-weight: 700;
+    border-top: 0.6pt solid #cbd5e8;
+    padding-top: 5pt;
+  }
+}
+
+/* Keep the front cover clean: no running header or footer. */
+@page :first {
+  margin: 0;
+  background: #101a35;
+
+  @top-left { content: none; }
+  @top-right { content: none; }
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
 
 @media print {
   .md-typeset h1,
