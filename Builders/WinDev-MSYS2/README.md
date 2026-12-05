@@ -183,7 +183,11 @@ WinDev-MSYS2/
 └── ThirdPartyNotices/
     ├── component-inventory.json
     ├── THIRD-PARTY-NOTICES.md
-    └── ...
+    ├── licenses/
+    ├── notices/
+    ├── copyrights/
+    ├── attributions/
+    └── patents/
 ```
 
 The builder uses the repository-level `ThirdPartyNotices` foundation. It imports the shared MSYS2 discovery adapter, legal-file collection logic, inventory model, and report generator.
@@ -199,9 +203,54 @@ The generated inventory records:
 - Discovered third-party components
 - Inventory source (`staged-payload`)
 
-The discovery adapter reads the staged package inventory and build manifest to identify components. Legal files are collected from the staged payload and the shared report generator writes the machine-readable inventory and Markdown notices.
+### Component discovery
 
-Third-party notices generation is part of the build pipeline. If the shared foundation, adapter, schema, or report generation fails, the candidate is not published as a completed build.
+The MSYS2 adapter uses the staged runtime's pacman local package database (`var/lib/pacman/local`) as its source of installed package names and versions. It reads each package's `desc` record and, when available, its `files` record.
+
+The adapter cross-checks the package names and versions in the pacman database against the `installed_packages` inventory recorded in `Build-Manifest.json`. A mismatch causes notices generation to fail rather than producing an inventory from inconsistent package evidence.
+
+Discovery covers **all packages installed in the staged runtime**, including dependencies installed by pacman. It is not limited to the 96 explicitly configured package targets used by Full mode.
+
+Consequently:
+
+- **Minimal mode:** The inventory covers the packages present after the fresh MSYS2 installation, initialization, and two system-update passes.
+- **Full mode:** The inventory covers the packages present after the Full package-installation workflow, including their installed dependencies.
+
+The adapter records package metadata and discovery evidence. It does not independently verify upstream licensing terms.
+
+### License metadata and review status
+
+The adapter reads the pacman `%LICENSE%` metadata field, but does not treat that field as a verified SPDX license expression. The generated component records currently use `license.expression: null`.
+
+The license status is an evidence indicator:
+
+- `needs-review`: pacman license metadata is available, or a legal file is attributed to the package.
+- `unknown`: neither of those evidence sources is available.
+
+Every discovered MSYS2 package is marked `review_required: true`. These statuses do not mean that a license has been verified, nor do they establish that a package has no license. Human review is still required.
+
+### Legal-file collection and attribution
+
+Legal-file discovery scans the staged payload for candidate files using recognized filenames, including license, copying, notice, copyright, attribution, and patent variants. Matching is case-insensitive and supports filename suffixes such as `.txt`, `.md`, and other conventional variants.
+
+Symlinks are not followed or collected. The generated `ThirdPartyNotices` directory is excluded from subsequent scans.
+
+Collected files are copied byte-for-byte into category-specific directories under `ThirdPartyNotices`. Each collected file is identified by its SHA-256 content hash. Identical content within the same category is stored once, while each original source path remains represented in the collection records. The original staged payload files are not rewritten.
+
+Legal-file collection is a payload-wide operation. Attribution to an individual MSYS2 package is more restrictive: the exact staged payload-relative path must appear in that package's pacman file list and must be owned by exactly one package. Files with ambiguous ownership, or files for which ownership evidence is unavailable, are not attributed to an individual package. They can still be present in the global legal-file collection.
+
+The presence of a collected file does not by itself establish which components it legally applies to.
+
+### Generated reports
+
+The builder generates:
+
+- `component-inventory.json`: machine-readable component inventory, including discovery evidence, license metadata, review status, and attributed file paths.
+- `THIRD-PARTY-NOTICES.md`: human-readable component summary, review summary, and collected legal-file records.
+
+The JSON inventory is validated against `schemas/component-inventory.schema.json` before the reports are written. When the `jsonschema` package is available, Draft 2020-12 validation is used. Otherwise, the report generator uses its standard-library validation fallback for the schema keywords supported by the checked-in schema.
+
+Third-party notices generation is part of the build pipeline. If the shared foundation, adapter, schema validation, or report generation fails, the candidate is not published as a completed build.
 
 The generated notices are included in the final runtime and are not written into the repository source directory.
 
