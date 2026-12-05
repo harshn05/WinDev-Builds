@@ -1,3 +1,13 @@
+# WinDev-Python
+
+WinDev-Python provides a portable WinPython environment for
+Python-based development within WinDev.
+
+All Python packages are installed into the bundled WinPython
+environment. This environment is kept separate from the Python
+installation provided by MSYS2.
+
+
 1. Download and extract latest recommended WinPython (slim) in this folder.
 2. python -m pip install --upgrade pip
 3. python -m pip install mayavi art pyvista mkdocs-material pyside6 pyinstaller pytz
