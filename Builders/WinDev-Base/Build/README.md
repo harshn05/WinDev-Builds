@@ -31,19 +31,38 @@ WinDev-Builds/
 
 The builder uses the official Windows AMD64 embeddable CPython distribution stored in `Build/runtime`.
 
-When `Build/runtime/python.exe` is missing, `Build.cmd` invokes `bootstrap.cmd` to prepare the embedded runtime.
+### Normal builder bootstrap
 
-The bootstrap script:
+When `Build/runtime/python.exe` is missing, `Build.cmd` invokes `bootstrap.cmd`. This is the normal and authoritative bootstrap path used by the builder.
 
-- Downloads the pinned CPython 3.14.9 Windows AMD64 embeddable distribution from python.org.
-- Uses `curl.exe` to download the archive.
+`bootstrap.cmd` pins CPython **3.14.9** and downloads the matching Windows AMD64 embeddable archive directly from python.org:
+
+```text
+https://www.python.org/ftp/python/3.14.9/python-3.14.9-embed-amd64.zip
+```
+
+The script:
+
+- Uses `curl.exe` to download the pinned archive.
 - Uses `tar.exe` to extract the runtime into `Build/runtime`.
-- Configures the Python module search path.
+- Configures the matching `python314._pth` module search path.
 - Verifies the embedded Python installation.
 
-Once the runtime is available, `Build.cmd` executes `build.py` using the embedded Python interpreter.
+Once the runtime is available, `Build.cmd` executes `build.py` using the embedded Python interpreter. The normal builder workflow does not require a system Python installation, `py.exe`, PowerShell, pip, WinPython, or MSYS2 Python.
 
-The normal builder workflow does not require a system Python installation, `py.exe`, PowerShell, pip, WinPython, or MSYS2 Python.
+### Separate dynamic bootstrap helper
+
+`bootstrap.py` is a separate, manually invoked helper. `Build.cmd` does **not** call it.
+
+It can be run explicitly with a Python interpreter:
+
+```bat
+python Builders\WinDev-Base\Build\bootstrap.py --install-runtime
+```
+
+Unlike the pinned `bootstrap.cmd` path, `bootstrap.py` fetches the Python for Windows downloads page, parses its AMD64 embeddable archive links, and selects the first eligible link in the page's published order after filtering a limited set of prerelease labels in the link text. It does not numerically compare version numbers or use a fixed version pin. The version it selects therefore depends on the ordering and contents of the upstream downloads page at the time it runs.
+
+Treat these as two distinct workflows: use `Build.cmd` and its pinned `bootstrap.cmd` for the reproducible normal builder path; use `bootstrap.py` only when deliberately choosing its dynamic, page-driven behaviour.
 
 ## Requirements
 

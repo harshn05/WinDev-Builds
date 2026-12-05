@@ -35,9 +35,26 @@ The executable directory must be writable because the CMD files are extracted be
 
 ## Path-based module deployment
 
-`Deploy.PS1` selects the latest valid staged builds of `WinDev-Base`, `WinDev-MSYS2`, and `WinDev-Python`. It writes a small `WinDev-Modules.cmd` configuration file beside `WinDev.exe` containing their absolute paths.
+`Deploy.PS1` resolves five runtime module slots from `Build-Output/Staging/` and writes their absolute paths to `WinDev-Modules.cmd` beside `WinDev.exe`.
 
-The launchers read this file and use the modules directly from their staging directories. They do not copy the modules, create directory junctions, or create symbolic links. This is suitable for locations such as Windows Sandbox mapped folders where junction creation may be denied.
+- `WinDev-Base` is required.
+- `WinDev-MSYS2`, `WinDev-Python`, `WinDev-ToolChains`, and `WinDev-DotNet` are optional.
+
+For each module, deployment selects the newest staging directory whose matching module payload directory exists, then validates the required files for that module. A selected payload that is incomplete causes deployment to fail; it does not fall back to an older build. Missing optional modules are allowed and their paths are written as empty values.
+
+The generated module map defines these variables:
+
+| Variable | Runtime module |
+|---|---|
+| `WINDEV_MODULE_BASE_DIR` | `WinDev-Base` |
+| `WINDEV_MODULE_MSYS2_DIR` | `WinDev-MSYS2` |
+| `WINDEV_MODULE_PYTHON_DIR` | `WinDev-Python` |
+| `WINDEV_MODULE_TOOLCHAINS_DIR` | `WinDev-ToolChains` |
+| `WINDEV_MODULE_DOTNET_DIR` | `WinDev-DotNet` |
+
+The launcher and WinDev-Base environment loaders consume these paths directly. The Base module provides the common loaders; the optional modules supply the corresponding MSYS2, WinPython, compiler toolchain, and .NET runtime payloads.
+
+The deployment copies only `WinDev.exe` and the small module-map file into `WinDev/`. Runtime modules remain in their staging directories. It does not copy module payloads, create directory junctions, or create symbolic links. This is suitable for locations such as Windows Sandbox mapped folders where junction creation may be denied.
 
 The module map is optional. When it is absent, the launchers retain the original relative-directory and ISO discovery behaviour.
 
