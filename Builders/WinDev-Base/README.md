@@ -217,6 +217,58 @@ A normal build follows these stages:
 
 The original `WinDev-Base` directory is never modified.
 
+## Publication and Failure Behaviour
+
+The builder uses a candidate-based publication process. A build is prepared separately and becomes a published build only after the required operations have completed successfully.
+
+### Staging and publication
+
+Each build receives a unique UTC-based build ID. The builder creates two paths under `Build-Output/Staging`:
+
+```text
+Build-Output/
+└── Staging/
+    ├── .WinDev-Base-<build-id>.building/
+    │   ├── Build-Status.json
+    │   └── WinDev-Base/
+    │
+    └── WinDev-Base-<build-id>/
+        ├── Build-Status.json
+        └── WinDev-Base/
+```
+
+- The hidden `.building` directory is the unpublished candidate.
+- The final `WinDev-Base-<build-id>` directory is the published build.
+- The existing `WinDev-Base` source directory is copied into the candidate. Package installation and generated files are applied to this copy.
+- The candidate is validated and its tool inventory is audited before publication.
+- Third-party component inventory and notice reports are generated inside the candidate payload.
+- The build manifest is updated to `completed` after successful notice generation.
+
+### Atomic publication
+
+Publication is performed by renaming the candidate directory to its final staging directory using `os.replace()`.
+
+The publication operation:
+
+- Requires the candidate and destination to be on the same filesystem.
+- Refuses to publish if the destination already exists.
+- Retries transient `PermissionError` failures using bounded delays.
+- Surfaces other publication errors immediately.
+
+This keeps an incomplete candidate separate from the final published build directory.
+
+### Build failures and cleanup
+
+- Required package failures prevent publication.
+- In Full mode, the VS Code component and its frozen extensions are treated as one required unit.
+- Optional package failures are recorded in the manifest. They do not normally prevent publication unless `--include-optional` is supplied.
+- Failure to generate third-party notices also prevents publication.
+- Failed or cancelled builds record their status in the build-status history.
+- The unpublished candidate is removed by default after a failure or cancellation.
+- Use `--keep-work` to preserve the candidate for diagnostic inspection.
+
+If writing the final build-status history fails after directory publication, the builder removes the just-published directory and reports the error rather than leaving the build presented as successfully published.
+
 ## Package Configuration
 
 Package definitions are maintained in:
