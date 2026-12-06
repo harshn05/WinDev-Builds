@@ -25,7 +25,7 @@ Run:
 build-msvc.cmd
 ```
 
-The build uses `/MT` to statically link the MSVC runtime. On success, `build-msvc.cmd` also copies the newly built executable to the repository root as `WinDev.exe`, which is the executable consumed by `Deploy.PS1`.
+The build uses `/MT` to statically link the MSVC runtime. On success, `build-msvc.cmd` creates `WinDev.exe` inside `WinDevLauncherBuilder/`. This executable is consumed by `Deploy.PS1`, which copies it into the deployment directory.
 
 ## Output
 
