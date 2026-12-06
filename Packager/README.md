@@ -88,7 +88,7 @@ The Packager reads from:
 Build-Output/Staging/
 ```
 
-For each module, it selects the latest matching timestamped directory using the directory name:
+For each module, it selects the lexicographically newest staging directory whose name begins with the module name followed by a hyphen. It does not validate the timestamp or inspect the staging build status.
 
 ```text
 WinDev-Base-<timestamp>/
