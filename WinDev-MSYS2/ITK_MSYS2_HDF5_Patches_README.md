@@ -446,7 +446,7 @@ WinDevBase
     └── other scientific libraries
 ```
 
-The patched ITK metadata becomes part of the WinDev base image/ISO, so projects using ITK + HDF5 do not need project-specific `build.ninja` hacks.
+The patched ITK metadata becomes part of the packaged WinDev-MSYS2 runtime. Projects using ITK + HDF5 therefore do not need project-specific `build.ninja` hacks.
 
 This keeps the workaround at the environment/package layer rather than polluting individual projects.
 
