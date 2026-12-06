@@ -136,7 +136,7 @@ The original `WinDev-DotNet` source directory is not modified. A build is first 
 
 ## Deployment integration
 
-`Deploy.PS1` selects the latest completed staging build and adds its path to `WinDev/WinDev-Modules.cmd` as:
+`Deploy.PS1` selects the newest staging directory containing a `WinDev-DotNet` module directory and adds its path to `WinDev/WinDev-Modules.cmd` as:
 
 ```bat
 set "WINDEV_MODULE_DOTNET_DIR=D:\...\Build-Output\Staging\WinDev-DotNet-<build-id>\WinDev-DotNet"
