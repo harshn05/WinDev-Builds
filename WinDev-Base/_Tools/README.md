@@ -1,96 +1,246 @@
-# Portable Development Tools & Directory Reference
+# Portable Development Tools
 
-This directory contains portable Windows development tools, including complete software distributions, command-line launchers, and standalone executables. Full software packages are installed in their respective subdirectories, while wrapper scripts and standalone executables are placed directly in `_Tools/`.
+The `_Tools` directory contains portable Windows development tools, command-line utilities, editors, and helper launchers used by the WinDev environment.
 
----
+It follows a simple layout:
 
-## 🏗️ Directory Architecture & How It Works
+- **Program folders:** Complete application distributions and their supporting files.
+- **Command launchers:** Small `.cmd` scripts that provide convenient entry points to applications stored in program folders.
+- **Standalone executables:** Portable tools that can run directly from `_Tools` without requiring a separate application directory.
 
-To keep the root directory clean and avoid cluttering the system `PATH` with dozens of nested subfolders, the tools are organized into three distinct components:
+The WinDev-Base Builder manages selected packages in this directory. Package definitions, download sources, installation rules, and destinations are maintained in:
 
-1. **Program Folders (Directories)**  
-   These folders contain the complete, portable software distributions downloaded directly from their official sources (e.g., `cmake/`, `nvim/`, `PortableGit/`, `vscode/`).
-2. **Wrapper Command Scripts (`.cmd`)**  
-   Located in the root directory, these lightweight batch scripts act as entry points that invoke the actual executables housed inside their respective program folders. For example, running `cmake.cmd` invokes `cmake.exe` from inside the `cmake/` directory, and `nvim.cmd` launches Neovim from `nvim/`.
-3. **Standalone Executables (`.exe`)**  
-   Single-binary tools that do not require complex directory trees or external assets are placed directly in the root directory (e.g., `rg.exe`, `fd.exe`, `tinta.exe`, `7z.exe`) so they can be executed immediately from the command line.
+`Builders/WinDev-Base/Build/config/packages.toml`
 
-> **Note on `cpldd`:**  
-> Both `cpldd.exe` and `cpldd.py` are included in the root directory and are sourced from [harshn05/cpldd](https://github.com/harshn05/cpldd). While the Python source script (`cpldd.py`) is kept alongside the standalone executable for reference and flexibility, please note that it is subject to future changes and updates.
+Existing files and configurations that do not have an automated package rule are preserved from the source module.
 
 ---
 
-## 📁 Program Folders (Downloaded Distributions)
+## Directory Architecture
 
-These directories contain the full portable installations of core development tools and editors:
+```text
+_Tools/
+│
+├── cmake/              # CMake distribution
+├── conan/              # Conan package manager
+├── Cppcheck/           # Cppcheck distribution
+├── doxygen/            # Doxygen distribution
+├── graphviz/           # Graphviz distribution
+├── helix/              # Helix editor
+├── notepad++/          # Notepad++ distribution
+├── nvim/               # Neovim distribution
+├── PortableGit/        # Portable Git distribution
+├── swigwin/            # SWIG for Windows
+├── vscode/             # Visual Studio Code portable distribution
+│   └── frozen-extensions/
+│
+├── cmake.cmd           # Application launchers
+├── cmake-gui.cmd
+├── code.cmd
+├── conan.cmd
+├── cpack.cmd
+├── cppcheck.cmd
+├── cppcheck-gui.cmd
+├── ctest.cmd
+├── dot.cmd
+├── doxygen.cmd
+├── hx.cmd
+├── npp.cmd
+├── nvim.cmd
+├── swig.cmd
+├── yazi.cmd
+│
+└── *.exe               # Standalone command-line utilities
+```
 
-* **`cmake/`**: Cross-platform build system generator.
-* **`conan/`**: Decentralized C and C++ package manager.
-* **`Cppcheck/`**: Static analysis tool for detecting bugs and undefined behavior in C/C++ code.
-* **`doxygen/`**: Documentation generator that builds reference manuals from annotated source code.
-* **`graphviz/`**: Graph visualization software for rendering structural diagrams and networks.
-* **`helix/`**: Post-modern modal text editor with built-in language server support.
-* **`notepad++/`**: Feature-rich source code and text editor for Windows.
-* **`nvim/`**: Neovim, a hyperextensible Vim-based text editor.
-* **`PortableGit/`**: Self-contained Git version control system and Unix-like shell utilities.
-* **`swigwin/`**: Simplified Wrapper and Interface Generator (connects C/C++ code with high-level languages like Python and Java).
-* **`vscode/`**: Visual Studio Code portable distribution.
+The actual directory contents depend on the packages installed and preserved by the Builder.
+
+## Program Folders
+
+These directories contain complete application distributions, including executables and any required supporting files.
+
+| Directory | Tool | Purpose |
+|---|---|---|
+| `cmake/` | CMake | Cross-platform build system generator |
+| `conan/` | Conan | C and C++ package manager |
+| `Cppcheck/` | Cppcheck | Static analysis for C and C++ |
+| `doxygen/` | Doxygen | Source-code documentation generator |
+| `graphviz/` | Graphviz | Graph and diagram visualization |
+| `helix/` | Helix | Modal text editor with language-server support |
+| `notepad++/` | Notepad++ | Source-code and text editor |
+| `nvim/` | Neovim | Extensible Vim-based editor |
+| `PortableGit/` | Git for Windows | Portable Git distribution and shell utilities |
+| `swigwin/` | SWIG | Connects C/C++ code with languages such as Python and Java |
+| `vscode/` | Visual Studio Code | Portable code editor and development environment |
+
+The Builder has package definitions for these applications. Some packages are optional, and their availability depends on successful upstream asset resolution and installation.
+
+## Command Launchers
+
+The `.cmd` scripts provide convenient command-line entry points. They forward arguments to the corresponding application executable.
+
+| Launcher | Target |
+|---|---|
+| `cmake.cmd` | `cmake/bin/cmake.exe` |
+| `cmake-gui.cmd` | `cmake/bin/cmake-gui.exe` |
+| `code.cmd` | `vscode/Code.exe` |
+| `conan.cmd` | `conan/conan.exe` |
+| `cpack.cmd` | `cmake/bin/cpack.exe` |
+| `cppcheck.cmd` | `Cppcheck/cppcheck.exe` |
+| `cppcheck-gui.cmd` | `Cppcheck/cppcheckgui.exe` |
+| `ctest.cmd` | `cmake/bin/ctest.exe` |
+| `dot.cmd` | `graphviz/bin/dot.exe` |
+| `doxygen.cmd` | `doxygen/doxygen.exe` |
+| `hx.cmd` | `helix/hx.exe` |
+| `npp.cmd` | `notepad++/notepad++.exe` |
+| `nvim.cmd` | `nvim/bin/nvim.exe` |
+| `swig.cmd` | `swigwin/swig.exe` |
+| `yazi.cmd` | Yazi terminal file manager |
+
+These launchers use paths relative to their own location, rather than relying on hardcoded installation paths.
+
+### Visual Studio Code Launcher
+
+`code.cmd` provides additional integration for the portable VS Code distribution.
+
+It:
+
+- Launches the local `Code.exe`.
+- Uses a separate user-data directory under `%WINDEVTEMP%`.
+- Uses the frozen extension collection.
+- Disables automatic updates and telemetry.
+- Keeps writable user data separate from the portable application payload.
+
+See the `vscode/frozen-extensions/` directory for details about the frozen extension collection.
+
+### Yazi Launcher Note
+
+The current `yazi.cmd` launcher targets:
+
+`_Tools/yazi/yazi.exe`
+
+The Builder's current Yazi package configuration extracts `yazi.exe` and `ya.exe` directly into `_Tools/`.
+
+These paths are not currently aligned. The launcher and package destination should be reconciled separately before relying on `yazi.cmd`.
+
+## Standalone Executables
+
+Standalone utilities are placed directly in `_Tools`. They can be invoked without navigating into a separate application directory.
+
+### Build Systems and Package Management
+
+| Executable | Purpose |
+|---|---|
+| `ccache.exe` | Compiler cache for faster C/C++ recompilation |
+| `jom.exe` | Parallel alternative to `nmake`, useful for Qt and MSVC builds |
+| `just.exe` | Command runner for project-specific recipes |
+| `ninja.exe` | Small, fast build system commonly used with CMake |
+| `uv.exe` | Python package and project manager |
+| `uvx.exe` | Runs Python tools in temporary environments |
+| `uvw.exe` | Additional executable distributed with uv |
+
+### Code Analysis and Development
+
+| Executable | Purpose |
+|---|---|
+| `clang-format.exe` | Automatic source-code formatting |
+| `cppcheck.exe` | C/C++ static analysis executable, also available through the Cppcheck program folder |
+| `cpldd.exe` | Windows deployment utility for resolving and copying non-system DLL dependencies |
+| `ruff.exe` | Fast Python linter and formatter |
+| `swig.exe` | SWIG interface generator, also available through `swigwin/` |
+
+### Document Processing and Typesetting
+
+| Executable | Purpose |
+|---|---|
+| `pandoc.exe` | Universal document converter |
+| `typst.exe` | Modern markup-based typesetting system |
+| `tokei.exe` | Source-code statistics and language-based line counting |
+
+### Terminal, Search and File Management
+
+| Executable | Purpose |
+|---|---|
+| `aria2c.exe` | Multi-protocol command-line download utility |
+| `fd.exe` | Fast alternative to the traditional `find` command |
+| `fs.exe` | Folder Size Explorer CLI |
+| `fzf.exe` | Interactive command-line fuzzy finder |
+| `hyperfine.exe` | Command-line benchmarking tool |
+| `lazygit.exe` | Terminal UI for Git repositories |
+| `nano.exe` | Lightweight terminal text editor |
+| `nu.exe` | Nushell, a structured-data-oriented shell |
+| `rg.exe` | ripgrep, fast recursive text search |
+| `tinta.exe` | Terminal text color and styling utility |
+| `yazi.exe` | Terminal file manager |
+| `ya.exe` | Yazi companion executable |
+
+### Compression and Archive Utilities
+
+| Executable | Purpose |
+|---|---|
+| `7z.exe` | 7-Zip command-line archive utility |
+| `zstd.exe` | Zstandard compression and decompression utility |
+
+## cpldd: Windows DLL Deployment Utility
+
+**cpldd** is a Windows deployment utility for Qt and non-Qt C/C++ applications.
+
+It helps identify and collect non-system DLL dependencies required by an executable, making it useful when preparing portable application deployments.
+
+Project repository:
+
+https://github.com/harshn05/cpldd
+
+The WinDev-Base Builder downloads the upstream `cpldd.zip` release asset and extracts only:
+
+`cpldd.exe`
+
+The Python source file (`cpldd.py`) and other archive contents are intentionally excluded from the automated WinDev-Base package.
+
+## Frozen Visual Studio Code Extensions
+
+The `vscode/frozen-extensions/` directory contains the frozen VS Code extension collection maintained by the WinDev-Base Builder.
+
+The extension list is maintained separately:
+
+https://github.com/harshn05/my_vscode_extensions_list/blob/main/extensions.txt
+
+Use the Builder's explicit `freeze-vscode` command to refresh the collection.
+
+The frozen extension directory is maintained separately from VS Code's writable user data and active extension configuration.
+
+See:
+
+`vscode/frozen-extensions/README.md`
+
+## Package Management
+
+The WinDev-Base Builder uses `config/packages.toml` as the authoritative source for automated package management.
+
+It defines:
+
+- Package enablement and required or optional status.
+- Upstream repositories and direct download URLs.
+- Release asset matching rules.
+- Installation methods.
+- Destination directories.
+- Selected archive contents.
+- Files and configurations that must be preserved.
+
+The Builder supports GitHub releases, direct downloads, WinGet packages, MSI extraction, ZIP archives, and other configured package sources.
+
+Not every tool in `_Tools` is automatically downloaded or updated. Files without a configured package rule are carried forward from the existing WinDev-Base source directory.
+
+## Design Principles
+
+- Keep application distributions self-contained and portable.
+- Use lightweight launchers for convenient command-line access.
+- Avoid unnecessary additions to the Windows system PATH.
+- Keep writable application data separate from distributed application payloads where applicable.
+- Preserve user-maintained configurations and custom files during package updates.
+- Prefer official upstream releases and package sources.
+- Keep package installation and maintenance rules in the Builder configuration.
 
 ---
 
-## ⚙️ Wrapper Scripts (`.cmd` Launchers)
-
-These scripts reside in the root folder and forward execution and arguments to the binaries inside the program folders above:
-
-* **`cmake.cmd` / `cmake-gui.cmd`**: Invokes the CMake CLI or GUI from `cmake/`.
-* **`code.cmd`**: Launches Visual Studio Code from `vscode/`.
-* **`conan.cmd`**: Runs the Conan package manager from `conan/`.
-* **`cpack.cmd`**: Invokes CPack (CMake's packaging tool) from `cmake/`.
-* **`cppcheck.cmd` / `cppcheck-gui.cmd`**: Launches Cppcheck CLI or GUI from `Cppcheck/`.
-* **`ctest.cmd`**: Runs CTest (CMake's test driver) from `cmake/`.
-* **`dot.cmd`**: Invokes Graphviz's `dot` layout engine from `graphviz/`.
-* **`doxygen.cmd`**: Runs the Doxygen documentation generator from `doxygen/`.
-* **`hx.cmd`**: Launches the Helix editor from `helix/`.
-* **`npp.cmd`**: Opens Notepad++ from `notepad++/`.
-* **`nvim.cmd`**: Launches Neovim from `nvim/`.
-* **`swig.cmd`**: Invokes SWIG from `swigwin/`.
-* **`yazi.cmd`**: Wrapper script for launching the Yazi terminal file manager.
-
----
-
-## 🚀 Standalone Executables (`.exe` & Scripts in Root)
-
-These single-file binaries and scripts sit directly in the root directory for instant execution:
-
-### 1. Build Systems, Compilers & Package Managers
-* **`ccache.exe`**: Compiler cache that speeds up recompilation of C/C++ code.
-* **`jom.exe`**: Parallel `nmake` alternative for speeding up Qt and MSVC builds.
-* **`just.exe`**: Modern command runner for executing project-specific recipes.
-* **`ninja.exe`**: Small, high-speed build system often paired with CMake.
-* **`ruff.exe`**: Extremely fast Python linter and code formatter.
-* **`uv.exe` / `uvx.exe` / `uvw.exe`**: Ultra-fast Python package installer, resolver, and project manager.
-
-### 2. Code Analysis, Deployment & Document Processing
-* **`clang-format.exe`**: Automated code formatter for C, C++, Java, JavaScript, and more.
-* **`cpldd.exe` / `cpldd.py`**: Windows deployment utility for Qt and non-Qt C/C++ executables that resolves and copies non-system DLL dependencies via `ldd` (sourced from [harshn05/cpldd](https://github.com/harshn05/cpldd); `cpldd.py` is subject to future updates).
-* **`MarkdownEditor.exe`**: Dedicated GUI editor for writing and previewing Markdown (`.md`) files.
-* **`pandoc.exe`**: Universal markup and document converter (Markdown, PDF, DOCX, HTML, LaTeX).
-* **`typst.exe`**: Modern, fast markup-based typesetting system designed as an alternative to LaTeX.
-
-### 3. Terminal Utilities, Search & File Management
-* **`fd.exe`**: Fast, user-friendly alternative to the traditional `find` command.
-* **`fs.exe`**: File system utility / fast file search executable.
-* **`fzf.exe`**: Interactive command-line fuzzy finder for files, history, and processes.
-* **`hyperfine.exe`**: Command-line benchmarking tool for measuring execution speed.
-* **`lazygit.exe`**: Terminal UI (TUI) for managing Git repositories effortlessly.
-* **`nano.exe`**: Lightweight, terminal-based text editor.
-* **`nu.exe`**: Nushell, a modern shell that treats data and command outputs as structured tables.
-* **`rg.exe`**: Ripgrep, an ultra-fast recursive regex text search tool.
-* **`tinta.exe`**: CLI utility for adding color and styling to terminal text output.
-* **`tokei.exe`**: Fast code statistics tool that counts files, lines of code, comments, and blanks by language.
-* **`yazi.exe`**: Blazing-fast terminal file manager written in Rust.
-
-### 4. Compression & Downloading
-* **`7z.exe`**: 7-Zip command-line archiver for compressing and extracting archives (`.7z`, `.zip`, `.tar`, etc.).
-* **`aria2c.exe`**: Lightweight, multi-protocol, multi-source command-line download utility.
-* **`zstd.exe`**: Zstandard real-time lossless data compression tool.
+**WinDev-Base | Portable Development Tools**
