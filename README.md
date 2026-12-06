@@ -610,10 +610,11 @@ WinDev-Builds/
 │
 ├── Packager/
 │   ├── README.md
+│   ├── bootstrap.py
 │   ├── checkgen.cmd
 │   ├── mkisozst-oscdimg.cmd
-│   ├── mkisozst-oscdimg.ps1
-|
+│   └── mkisozst-oscdimg.ps1
+│
 ├── Deploy.cmd
 ├── Deploy.PS1
 └── LICENSE
