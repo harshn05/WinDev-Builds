@@ -213,7 +213,8 @@ A normal build follows these stages:
 6. **VS Code extensions:** Applies the build-mode-specific frozen-extension workflow.
 7. **Validation:** Validates the staged module and audits the tool inventory.
 8. **Manifest generation:** Writes package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
-9. **Publication:** Publishes the staged module only after validation succeeds.
+9. **Third-party notices:** Generates the third-party component inventory and notice reports inside the candidate payload. Publication is blocked if notice generation fails.
+10. **Publication:** Publishes the staged module only after all required operations succeed.
 
 The original `WinDev-Base` directory is never modified.
 
