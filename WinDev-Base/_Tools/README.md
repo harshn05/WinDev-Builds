@@ -1,8 +1,6 @@
 # Portable Development Tools & Directory Reference
 
-This directory contains portable Windows development tools, including complete software distributions, command-line launchers, and standalone executables.
-
-Full software packages are installed in their respective subdirectories, while wrapper scripts and standalone executables are placed directly in `_Tools/`.
+This directory contains portable Windows development tools, including complete software distributions, command-line launchers, and standalone executables. Full software packages are installed in their respective subdirectories, while wrapper scripts and standalone executables are placed directly in `_Tools/`.
 
 ---
 
