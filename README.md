@@ -613,17 +613,13 @@ WinDev-Builds/
 │   ├── checkgen.cmd
 │   ├── mkisozst-oscdimg.cmd
 │   ├── mkisozst-oscdimg.ps1
-│   ├── oscdimg.exe
-│   └── zstd.exe
-│
+|
 ├── Deploy.cmd
 ├── Deploy.PS1
 └── LICENSE
 ```
 
-The `Builders/` directory contains build-time infrastructure. The module directories contain runtime payloads and module-specific documentation/configuration. `WinDevLauncherBuilder/` contains the native launcher source and build output. `Packager/` contains the independent distribution-image packaging tools; its module inputs are selected from timestamped staging directories.
-
-Generated downloads, caches, logs, work directories, and staging outputs are kept under `Build-Output/` and are not part of the source repository.
+The `Builders/` directory contains build-time infrastructure. The module directories contain runtime payloads and module-specific documentation/configuration. `WinDevLauncherBuilder/` contains the native launcher source and build output. `Packager/` contains the independent distribution-image packaging scripts and bootstrap utility. External packaging tools are acquired separately and are not committed to the repository. Generated downloads, caches, logs, work directories, and staging outputs are kept under `Build-Output/` and are not part of the source repository.
 
 ---
 
