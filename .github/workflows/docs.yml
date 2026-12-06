@@ -53,6 +53,11 @@ jobs:
           MKDOCS_EXPORTER_PDF: "true"
         run: mkdocs build --strict --site-dir site
 
+      - name: Add centered clickable source-commit header
+        env:
+          WINDEV_PDF_COMMIT_SHA: ${{ github.sha }}
+        run: python tools/docs/add_pdf_commit_header.py --pdf site/pdf/WinDev-Documentation.pdf
+
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
