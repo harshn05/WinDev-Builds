@@ -35,10 +35,34 @@ The frozen collection contains:
 
 ## Normal Builder Behaviour
 
-Normal WinDev-Base builds do not contact the VS Code Marketplace to update extensions.
+The Builder handles frozen extensions differently depending on the build mode.
 
-When `extensions.lock.json` is present, the Builder validates the extracted extension directories against the recorded identifiers and versions. It also supports migration from legacy VSIX-based layouts, verifies their hashes when available, and removes leftover VSIX installer files.
+### Minimal Builds
 
-If no lock file is available, frozen extension installation is skipped. Run `freeze-vscode` explicitly to create or refresh the collection.
+Minimal builds do not automatically freeze or refresh VS Code extensions.
+
+If `extensions.lock.json` is present, the Builder installs and validates the frozen extension collection. If the lock file is absent, extension installation is skipped.
+
+### Full Builds
+
+When VS Code is selected in a full build:
+
+- If `extensions.lock.json` is present, the Builder installs and validates the existing frozen collection without automatically resolving newer Marketplace versions.
+- If the lock file is absent, the Builder automatically runs the freeze process using the maintained extension list.
+- The generated lock file is then used to install and validate the extensions.
+
+### Validation and Cleanup
+
+When a lock file is available, the Builder validates the extracted extension directories against the recorded identifiers and versions.
+
+It also supports migration from legacy VSIX-based layouts, verifies their hashes when available, and removes leftover VSIX installer files.
+
+Marketplace metadata and downloaded VSIX packages are cached under:
+
+```text
+Build-Output\Cache\VSCode\
+```
+
+This cache is maintained separately from the frozen extension payload.
 
 Do not install extensions manually in this directory. Maintain the source list separately and use the Builder command to refresh the frozen collection.
