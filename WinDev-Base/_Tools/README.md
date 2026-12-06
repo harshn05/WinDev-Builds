@@ -144,10 +144,8 @@ Standalone utilities are placed directly in `_Tools`. They can be invoked withou
 | Executable | Purpose |
 |---|---|
 | `clang-format.exe` | Automatic source-code formatting |
-| `cppcheck.exe` | C/C++ static analysis executable, also available through the Cppcheck program folder |
 | `cpldd.exe` | Windows deployment utility for resolving and copying non-system DLL dependencies |
 | `ruff.exe` | Fast Python linter and formatter |
-| `swig.exe` | SWIG interface generator, also available through `swigwin/` |
 
 ### Document Processing and Typesetting
 
