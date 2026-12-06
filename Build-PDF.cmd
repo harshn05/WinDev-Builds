@@ -25,6 +25,9 @@ echo [3/4] Staging documentation...
 python tools/docs/build_docs.py
 if errorlevel 1 goto :error
 
+python tools/docs/generate_pdf_timestamp.py
+if errorlevel 1 goto :error
+
 echo.
 echo [4/4] Generating consolidated PDF...
 set "MKDOCS_EXPORTER_PDF=true"
@@ -48,9 +51,11 @@ exit /b 0
 echo.
 echo ERROR: PDF build completed but expected output was not found:
 echo site\pdf\WinDev-Documentation.pdf
+echo.
 exit /b 1
 
 :error
 echo.
 echo ERROR: Documentation PDF generation failed.
+echo.
 exit /b 1

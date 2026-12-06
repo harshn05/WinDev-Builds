@@ -4,13 +4,6 @@
   size: A4;
   margin: 2.0cm 1.8cm 2.0cm;
 
-  @bottom-center {
-    content: "Build: 06 December 2026, 20:45 IST";
-    color: #65738f;
-    font-size: 7.5pt;
-    font-family: "DejaVu Sans", Arial, sans-serif;
-  }
-
   @top-left {
     color: #34456b;
     font-family: "DejaVu Sans", Arial, sans-serif;
@@ -54,6 +47,7 @@
   @top-left { content: none; }
   @top-right { content: none; }
   @bottom-left { content: none; }
+  @bottom-center { content: none; }
   @bottom-right { content: none; }
 }
 

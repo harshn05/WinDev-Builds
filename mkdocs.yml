@@ -52,6 +52,7 @@ plugins:
           concurrency: 2
           stylesheets:
             - tools/docs/pdf.css
+            - tools/docs/pdf-build.css
           covers:
             front: covers/front.html.j2
           header:

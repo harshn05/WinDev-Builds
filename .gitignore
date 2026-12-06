@@ -25,3 +25,6 @@ WinDev/
 
 # .cache of mkdocs pdf exporter
 /.cache/
+
+# Generated PDF build timestamp stylesheet
+/tools/docs/pdf-build.css

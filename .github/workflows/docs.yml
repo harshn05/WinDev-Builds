@@ -45,6 +45,9 @@ jobs:
       - name: Discover and stage repository Markdown
         run: python tools/docs/build_docs.py
 
+      - name: Generate PDF build timestamp stylesheet
+        run: python tools/docs/generate_pdf_timestamp.py
+
       - name: Build documentation site and reference PDF
         env:
           MKDOCS_EXPORTER_PDF: "true"
