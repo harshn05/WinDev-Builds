@@ -4,7 +4,7 @@
 
 WinDev-ToolChains provides three compiler toolchain environments:
 
-- **Clang / LLVM:** MSVC-compatible Clang toolchain. It can also be used with MinGW, using [loadenv_ClangMinGW.cmd](../WinDev-Base/_Toolchains/loadenv_ClangMinGW.cmd)
+- **Clang / LLVM (optional):** MSVC-compatible Clang toolchain, included in Full (`--full`) builds. It can also be used with MinGW, using [loadenv_ClangMinGW.cmd](../WinDev-Base/_Toolchains/loadenv_ClangMinGW.cmd)
 - **MinGW-w64:** GCC-based Windows toolchain using the UCRT runtime.
 - **MSVC:** Portable Microsoft C/C++ compiler and Windows SDK.
 
