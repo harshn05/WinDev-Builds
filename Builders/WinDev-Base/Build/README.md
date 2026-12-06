@@ -79,13 +79,21 @@ Some requirements apply only to specific package installation rules. For example
 
 Run these commands from the repository root.
 
-### Show the package plan
+### Show the minimal package plan
 
 ```bat
 Builders\WinDev-Base\Build\Build.cmd plan
 ```
 
-Displays the configured packages, their enabled status, requirements, and sources without performing a package build.
+Displays configured packages, their enabled status, requirements, and sources. The default plan selects enabled required packages.
+
+### Show the full package plan
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd plan --full
+```
+
+Displays the full package selection, including all enabled optional packages.
 
 ### Validate the existing Base module
 
@@ -101,7 +109,15 @@ Checks the existing `WinDev-Base` directory against the configured validation re
 Builders\WinDev-Base\Build\Build.cmd build
 ```
 
-Creates a staged copy of the existing module and applies the configured package updates.
+Creates a staged copy of the existing module and applies the enabled required package updates. This is the default **minimal build**.
+
+### Build the full package set
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --full
+```
+
+Selects all enabled packages, including optional packages. Full mode also requires the frozen VS Code extension set when the VS Code package is selected. If its lock file is missing, the builder attempts to freeze the extensions automatically.
 
 ### Build with increased download concurrency
 
@@ -128,10 +144,18 @@ Builders\WinDev-Base\Build\Build.cmd build --output-root "D:\WinDev-Build"
 ### Treat optional package failures as build failures
 
 ```bat
-Builders\WinDev-Base\Build\Build.cmd build --include-optional
+Builders\WinDev-Base\Build\Build.cmd build --full --include-optional
 ```
 
 By default, optional package failures are recorded in the manifest without making the entire build fail. This option makes all package failures affect the build exit status.
+
+### Preserve a failed staging candidate
+
+```bat
+Builders\WinDev-Base\Build\Build.cmd build --keep-work
+```
+
+By default, a failed or cancelled build removes its temporary staging candidate. `--keep-work` preserves that candidate for diagnostics. It does not publish a failed candidate as a completed module.
 
 ### Freeze Visual Studio Code extensions
 
@@ -143,22 +167,25 @@ This is an explicit maintenance operation that resolves compatible extension ver
 
 ## Build Process
 
-A normal build follows these stages:
+A build follows these stages:
 
-1. **Source staging:** Copies the existing `WinDev-Base` directory into a timestamped staging directory.
-2. **Package resolution:** Resolves the configured upstream packages and their downloadable assets.
-3. **Concurrent downloads:** Downloads enabled packages using the configured worker limit.
+1. **Source staging:** Copies the existing `WinDev-Base` directory into a timestamped staging candidate.
+2. **Package selection:** Selects enabled required packages in minimal mode, or all enabled packages in full mode.
+3. **Package resolution and downloads:** Resolves configured upstream packages and downloads their assets concurrently, reusing verified cache entries where possible.
 4. **Installation:** Extracts and installs the downloaded packages into the staged module.
-5. **VS Code extensions:** Validates the frozen extension set, handles legacy VSIX-based layouts, and removes leftover installer files when a lock file is available.
+5. **VS Code extensions:** Prepares and installs the frozen extension set. Full mode attempts to freeze extensions automatically when the VS Code package is selected and no lock file exists.
 6. **Validation:** Validates the staged module and audits the tool inventory.
 7. **Manifest generation:** Writes the build manifest containing package versions, URLs, checksums, and installation results.
 8. **Third-party notices:** Discovers installed builder-managed packages from the candidate payload, collects candidate legal files byte-for-byte, and generates `ThirdPartyNotices/component-inventory.json` plus `ThirdPartyNotices/THIRD-PARTY-NOTICES.md`. These reports are created before publication; a notice-generation failure prevents publication.
 
-The third-party notices engine uses the repository's `ThirdPartyNotices` foundation. It uses `jsonschema` when available and a standard-library fallback otherwise, so the embedded builder runtime does not need pip-installed packages. The original `WinDev-Base` directory is never modified.
+The third-party notices engine uses the repository's `ThirdPartyNotices` foundation. It uses `jsonschema` when available and a standard-library fallback otherwise, so the embedded builder runtime does not need pip-installed packages.
+
+A successful candidate is published only after the build and notice generation complete. The original `WinDev-Base` directory is never modified.
 
 ## Build Safety
 
 - The existing module is copied into a separate timestamped staging directory.
+- A module-scoped build lock prevents overlapping build or cleanup operations.
 - Package downloads are performed concurrently.
 - Downloads are cached to avoid unnecessary repeated transfers.
 - Downloaded files are verified using SHA-256 metadata where supported.
@@ -167,6 +194,7 @@ The third-party notices engine uses the repository's `ThirdPartyNotices` foundat
 - Existing custom configurations and files are preserved according to package configuration.
 - Failed optional packages are recorded in the manifest.
 - Required package failures return a non-zero exit code.
+- Failed candidates are not published as completed builds.
 - The original module remains untouched throughout the build.
 
 ## Package Configuration
@@ -264,36 +292,51 @@ The directory contains:
 - A copied `extensions.txt`.
 - `extensions.lock.json`, including version and SHA-256 metadata.
 
-Normal builds do not contact the Marketplace. When a lock file is present, the builder validates the extracted extension directories against the recorded extension identifiers and versions. It also handles legacy VSIX-based layouts, verifies their hashes when migrating, and removes leftover VSIX installer files. The frozen extension payload remains under `frozen-extensions`. VS Code portable user data and its active extension directory are managed separately by the WinDev launch configuration.
+### Extension behaviour during builds
 
-If no lock file is available, frozen extension installation is skipped.
+- **Minimal build:** Does not automatically freeze extensions. If a lock file is present, the builder validates and installs the frozen extension set. Without a lock file, extension installation is skipped.
+- **Full build:** When the VS Code package is selected and the lock file is absent, the builder attempts to freeze extensions automatically. This operation contacts the extension list source and Visual Studio Marketplace.
+- **Existing lock file:** The builder uses the frozen extension metadata and cached VSIX downloads where applicable. It does not need to resolve extension versions again merely to install an existing frozen set.
 
-Freezing extensions is an explicit maintenance operation because it updates versions and downloads potentially large files.
+The builder validates extracted extension directories against the recorded extension identifiers and versions. It also handles legacy VSIX-based layouts, verifies their hashes when migrating, and removes leftover VSIX installer files.
+
+The frozen extension payload remains under `frozen-extensions`. VS Code portable user data and its active extension directory are managed separately by the WinDev launch configuration.
+
+Freezing extensions is a maintenance operation because it updates versions and downloads potentially large files. In full mode, this operation may happen automatically when the required lock file is absent.
 
 ## Build Output
 
-By default, generated files are stored in `Build-Output` at the repository root.
+By default, generated files are stored in `Build-Output` at the repository root. A custom location can be selected with `--output-root`.
 
 ```text
 Build-Output/
 │
+├── Build-Status/    # Latest module build status
+├── Cache/
+│   └── VSCode/      # VS Code Marketplace metadata and VSIX download cache
 ├── Downloads/       # Persistent package download cache
+├── Locks/           # Module-scoped build locks
 ├── Logs/            # Build logs
-├── Staging/         # Timestamped staged modules
+├── Staging/         # Timestamped staged modules and temporary candidates
 └── Work/            # Temporary extraction and installation files
 ```
 
-A successful build produces a staged module at:
+A successful build produces a published staged module at:
 
 ```text
 Build-Output/
 └── Staging/
-    └── WinDev-Base-<timestamp>/
+    └── WinDev-Base-<build-id>/
         └── WinDev-Base/
-            └── Build-Manifest.json
+            ├── Build-Manifest.json
+            └── ThirdPartyNotices/
+                ├── component-inventory.json
+                └── THIRD-PARTY-NOTICES.md
 ```
 
 The manifest records package versions, source URLs, SHA-256 information, installation outcomes, and inventory audit results.
+
+Temporary candidates use a `.WinDev-Base-<build-id>.building` directory name while a build is in progress. Failed candidates are removed by default; use `--keep-work` to preserve them for diagnostics.
 
 Review the build log and manifest before packaging or distributing the staged module.
 
@@ -307,7 +350,7 @@ python -m unittest discover -s Builders\WinDev-Base\Build\tests -v
 
 The normal builder execution uses the embedded CPython runtime. A separate development interpreter is needed only when running the test suite through this command.
 
-The tests cover package configuration, downloading and caching, archive extraction, installation rules, validation, and related build operations.
+The tests cover package configuration and selection, downloading and caching, archive extraction, installation rules, VS Code extension handling, validation, and related build operations.
 
 A successful unit-test run does not replace testing a complete package build on Windows.
 
