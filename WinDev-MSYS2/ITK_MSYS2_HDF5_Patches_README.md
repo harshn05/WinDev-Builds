@@ -437,8 +437,8 @@ For WinDev, these patches can be applied once to the packaged MSYS2/ITK environm
 Recommended approach:
 
 ```text
-WinDevBase
-└── MSYS2 UCRT64
+WinDev-MSYS2
+└── UCRT64
     ├── ITK
     │   └── patched CMake metadata
     ├── HDF5
