@@ -23,7 +23,7 @@ builder is the recommended approach.
 # Load WinDev-specific shell configuration from WinDev-Base.
 #
 # Profile location:
-#   WinDev-Base/ConEmu/_Toolchains/msys2-profile.sh
+#   WinDev-Base/_Toolchains/msys2-profile.sh
 #
 # WINDEV_BASE is expected to be initialized by the WinDev
 # launcher before this section executes.
