@@ -513,7 +513,7 @@ WinDev has a separate packaging workflow for preparing distribution images. Unli
 
 ### Packaging inputs and staged build selection
 
-For each module, the Packager selects the staging directory with the greatest directory name matching that module's timestamped prefix:
+For each module, the Packager selects the lexicographically newest staging directory whose name begins with the module name followed by a hyphen. It does not validate the timestamp or inspect the staging build status.
 
 ```text
 Build-Output/
@@ -566,6 +566,7 @@ Keep `WinDev.exe` alongside the module images in the release payload. `WinDev-Ba
 **Deploy and Packager are independent workflows:** Deploy prepares a local path-based development environment; Packager creates distribution images directly from staged module payloads.
 
 ---
+
 ## Repository Layout
 
 ```text
