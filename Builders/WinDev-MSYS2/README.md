@@ -337,7 +337,11 @@ Builders\WinDev-MSYS2\Build\Build.cmd validate
 Builders\WinDev-MSYS2\Build\Build.cmd validate --full
 ```
 
-Minimal validation checks the initialized MSYS2 base runtime. Full validation additionally checks the configured WinDev toolchain inventory and requested package targets.
+Minimal validation checks the configured minimal required paths and verifies that the MSYS2 pacman local package database exists and is non-empty.
+
+Full validation checks the configured full required paths and verifies that the MSYS2 pacman local package database exists and is non-empty. It does not independently verify the presence of each configured package target.
+
+During a build, the builder performs additional package verification: it queries the installed package inventory using `pacman -Q` and checks that every requested package target is present. This package-target check is performed for Full builds.
 
 The build process separately validates both the extracted runtime and the staged runtime before publishing.
 
