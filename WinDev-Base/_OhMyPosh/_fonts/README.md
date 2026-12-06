@@ -19,4 +19,4 @@ Font selection and installation are managed through:
 
 `Builders/WinDev-Base/Build/config/packages.toml`
 
-See the [WinDev-Base Builder documentation](../../../../Builders/WinDev-Base/Build/README.md) for the automated maintenance process.
+See the [WinDev-Base Builder documentation](../../../Builders/WinDev-Base/Build/README.md) for the automated maintenance process.
