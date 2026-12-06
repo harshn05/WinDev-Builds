@@ -37,8 +37,6 @@ WinDev-ToolChains/
 └── Build-Manifest.json
 ```
 
-The builder also keeps the selected upstream release information and SHA-256 hashes in `Build-Manifest.json`.
-
 ## Toolchains
 
 ### Clang / LLVM
