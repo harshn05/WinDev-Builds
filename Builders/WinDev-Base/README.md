@@ -130,12 +130,12 @@ The builder:
 - Internet connectivity for package resolution and downloads.
 - The included embedded CPython runtime under `Build/runtime`.
 - WinGet for packages configured to use WinGet.
-- 7-Zip for supported archive extraction operations. The builder can bootstrap its portable command-line tools.
+- 7-Zip for archive formats that require it. It is not a universal prerequisite for every build. The Full package workflow can obtain the configured portable 7-Zip tools when needed.
 - Windows Installer (`msiexec`) for MSI-based package extraction.
 
 The builder uses Python's standard library. It does not depend on WinPython, MSYS2 Python, pip, or third-party Python packages.
 
-Some requirements apply only to particular packages and therefore may be needed only in Full mode or when a configured package uses that installation method.
+Some requirements apply only to particular packages and installation methods. They may therefore be needed only in Full mode or when a selected package requires them.
 
 ## Usage
 
@@ -174,6 +174,22 @@ Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --jobs 6
 ```
 
 The default download concurrency is four jobs. The `--jobs` option controls the maximum number of concurrent package downloads.
+
+### Use a custom output directory
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --output-root "D:\WinDev-Build-Output"
+```
+
+By default, generated build data is stored in `Build-Output` at the repository root. Use `--output-root` to place downloads, caches, logs, staging candidates, locks, and build-status history in another directory.
+
+### Preserve failed staging work
+
+```cmd
+Builders\WinDev-Base\Build\Build.cmd build --repo-root "%CD%" --keep-work
+```
+
+By default, an unpublished staging candidate is removed after a failed or cancelled build. `--keep-work` preserves it for diagnostic inspection.
 
 ### Treat optional package failures as build failures
 
@@ -355,16 +371,18 @@ The automatic Full-build workflow only creates the frozen set when its lock file
 
 ## Build Output
 
-Generated files are stored in `Build-Output` at the repository root by default.
+Generated files are stored in `Build-Output` at the repository root by default. A custom location can be supplied using `--output-root`.
 
 ```text
 Build-Output/
 │
-├── Cache/        # Persistent caches, including VS Code Marketplace metadata and VSIX files
-├── Downloads/    # Persistent package download cache
-├── Logs/         # Build logs
-├── Staging/      # Timestamped staged modules
-└── Work/         # Temporary extraction and installation files
+├── Build-Status/  # Per-build status history
+├── Cache/         # Persistent caches, including VS Code Marketplace metadata and VSIX files
+├── Downloads/     # Persistent package download cache
+├── Locks/         # Module-scoped build and cleanup locks
+├── Logs/          # Build logs
+├── Staging/       # Timestamped staged modules and unpublished candidates
+└── Work/          # Temporary extraction and installation files
 ```
 
 A successful build produces a staged module at:
@@ -372,7 +390,7 @@ A successful build produces a staged module at:
 ```text
 Build-Output/
 └── Staging/
-    └── WinDev-Base-<timestamp>/
+    └── WinDev-Base-<build-id>/
         └── WinDev-Base/
             └── Build-Manifest.json
 ```
