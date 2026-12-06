@@ -50,7 +50,7 @@ Builders\WinDev-ToolChains\Build\Build.cmd clean
 
 `build` stages a new runtime candidate, prepares MSVC, downloads and verifies the selected upstream assets, extracts the selected toolchains, validates the compiler environment, writes the manifest and publishes the candidate atomically. Minimal mode builds MinGW and MSVC; full mode also builds LLVM/Clang.
 
-`validate` selects the newest valid completed staged build, falling back to an older valid candidate when necessary. By default, it validates the minimal toolchain set. Use `validate --full` to require LLVM/Clang as well. Use `validate --module-dir "D:\path\to\WinDev-ToolChains"` to validate an explicitly selected directory without lifecycle discovery.
+`validate` selects the newest internally consistent completed staged build, falling back to an older candidate if a newer build record or staging payload is invalid. By default, it validates the minimal toolchain set. Use `validate --full` to require LLVM/Clang in the selected build; it does not search older builds for a full-mode candidate. Use `validate --module-dir "D:\path\to\WinDev-ToolChains"` to validate an explicitly selected directory without lifecycle discovery.
 
 `clean` removes abandoned candidate and work artifacts only; it preserves downloads (including the persistent MSVC runner cache), logs, status history, completed staging builds and `--keep-work` directories.
 
