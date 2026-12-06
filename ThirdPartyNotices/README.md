@@ -62,6 +62,6 @@ Automatic discovery does not constitute automatic legal verification.
 
 ### Operational Principle
 
-**The staged runtime payload is the primary source for third-party component discovery.** Consequently, the generated notices reflect the dependencies actually included in the build, rather than relying exclusively on a manually maintained package list.
+**Third-party component discovery combines staged runtime payload evidence with module-specific build metadata and package records.** The adapters use these sources to identify components and verify their presence in the staged module. The exact discovery method depends on the module.
 
-This mechanism keeps third-party inventories synchronized with routine module changes while retaining human review as the final authority for licensing and compliance decisions.
+This keeps generated inventories aligned with the components included in each build while retaining human review as the final authority for licensing and compliance decisions.
