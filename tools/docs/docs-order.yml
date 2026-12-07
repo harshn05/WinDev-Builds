@@ -4,8 +4,6 @@
 # when explicit ordering is needed. Paths are repository-relative Markdown paths.
      
       
-# Explicit documentation navigation order.
-# Every discovered Markdown file must appear exactly once in manual mode.
 # WinDev Reference Manual navigation.
 # Reader-oriented order:
 #   Overview -> Builders -> Runtime modules -> Base components
@@ -16,58 +14,58 @@
 version: 1
 
 defaults:
-  ordering: auto
+  ordering: manual
 
-#sections:
- # - title: 1. WinDev Overview
-  #  pages:
-   #   - README.md
+sections:
+  - title: 1. WinDev Overview
+    pages:
+      - README.md
 
-    #- title: 2. WinDev Builders
-    #pages:
-      #- Builders/WinDev-Base/README.md
-      #- Builders/WinDev-MSYS2/README.md
-      #- Builders/WinDev-Python/README.md
-      #- Builders/WinDev-ToolChains/README.md
-      #- Builders/WinDev-DotNet/README.md
-      #- Builders/WinDev-Base/Build/README.md
+  - title: 2. WinDev Builders
+    pages:
+      - Builders/WinDev-Base/README.md
+      - Builders/WinDev-MSYS2/README.md
+      - Builders/WinDev-Python/README.md
+      - Builders/WinDev-ToolChains/README.md
+      - Builders/WinDev-DotNet/README.md
+      - Builders/WinDev-Base/Build/README.md
 
-  #- title: 3. WinDev Runtime Modules
-    #pages:
-      #- WinDev-Base/README.md
-      #- WinDev-Base/Evolution.md
-      #- WinDev-MSYS2/README.md
-      #- WinDev-MSYS2/Evolution.md
-      #- WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_README.md
-      #- WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_COMPATIBILITY.md
-      #- WinDev-Python/README.md
-      #- WinDev-Python/Evolution.md
-      #- WinDev-ToolChains/README.md
-      #- WinDev-ToolChains/Evolution.md
-      #- WinDev-DotNet/README.md
-      #- WinDev-DotNet/Evolution.md
+  - title: 3. WinDev Runtime Modules
+    pages:
+      - WinDev-Base/README.md
+      - WinDev-Base/Evolution.md
+      - WinDev-MSYS2/README.md
+      - WinDev-MSYS2/Evolution.md
+      - WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_README.md
+      - WinDev-MSYS2/ITK_MSYS2_HDF5_Patches_COMPATIBILITY.md
+      - WinDev-Python/README.md
+      - WinDev-Python/Evolution.md
+      - WinDev-ToolChains/README.md
+      - WinDev-ToolChains/Evolution.md
+      - WinDev-DotNet/README.md
+      - WinDev-DotNet/Evolution.md
 
-  #- title: 4. WinDev-Base Components
-    #pages:
-      #- WinDev-Base/_GNU_Utils/README.md
-      #- WinDev-Base/_GNU_Utils/_BUSYBOX_64U/README.md
-      #- WinDev-Base/_GNU_Utils/_MSYS2/README.md
-      #- WinDev-Base/_OhMyPosh/README.md
-      #- WinDev-Base/_OhMyPosh/_fonts/README.md
-      #- WinDev-Base/_OhMyPosh/_themes/README.md
-      #- WinDev-Base/_Toolchains/README.md
-      #- WinDev-Base/_Tools/README.md
-      #- WinDev-Base/_Tools/vscode/frozen-extensions/README.md
-      #- WinDev-Base/alacritty/README.md
-      #- WinDev-Base/conemu/README.md
-      #- WinDev-Base/terminal/README.md
+  - title: 4. WinDev-Base Components
+    pages:
+      - WinDev-Base/_GNU_Utils/README.md
+      - WinDev-Base/_GNU_Utils/_BUSYBOX_64U/README.md
+      - WinDev-Base/_GNU_Utils/_MSYS2/README.md
+      - WinDev-Base/_OhMyPosh/README.md
+      - WinDev-Base/_OhMyPosh/_fonts/README.md
+      - WinDev-Base/_OhMyPosh/_themes/README.md
+      - WinDev-Base/_Toolchains/README.md
+      - WinDev-Base/_Tools/README.md
+      - WinDev-Base/_Tools/vscode/frozen-extensions/README.md
+      - WinDev-Base/alacritty/README.md
+      - WinDev-Base/conemu/README.md
+      - WinDev-Base/terminal/README.md
 
-  #- title: 5. Packaging and Distribution
-    #pages:
-      #- Packager/README.md
-      #- ThirdPartyNotices/README.md
+  - title: 5. Packaging and Distribution
+    pages:
+      - Packager/README.md
+      - ThirdPartyNotices/README.md
 
-  #- title: 6. Documentation and Developer Tooling
-    #pages:
-      #- tools/docs/README.md
-      #- WinDevLauncherBuilder/README.md
+  - title: 6. Documentation and Developer Tooling
+    pages:
+      - tools/docs/README.md
+      - WinDevLauncherBuilder/README.md
