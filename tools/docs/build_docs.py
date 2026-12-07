@@ -25,6 +25,93 @@ HTML_LINK_RE = re.compile(r"(?P<prefix>(?:src|href)\s*=\s*[\"'])(?P<url>[^\"']+)
 FENCED_BLOCK_RE = re.compile(r"(^|\n)(?P<fence>```|~~~)[^\n]*\n.*?\n(?P=fence)[ \t]*(?=\n|$)", re.DOTALL)
 
 
+# Explicit labels keep similarly named Builder and Runtime documents distinct.
+_BASE_DIRECTORY_LABELS = {
+    "_gnu_utils": "Command-Line Utilities",
+    "_busybox_64u": "BusyBox Utilities",
+    "_msys2": "MSYS2 Utilities",
+    "_ohmyposh": "Oh My Posh",
+    "_fonts": "Fonts",
+    "_themes": "Themes",
+    "_toolchains": "Toolchain Helpers",
+    "_tools": "Portable Development Tools",
+    "vscode": "Visual Studio Code",
+    "frozen-extensions": "Frozen Extensions",
+    "alacritty": "Alacritty and Zellij",
+    "conemu": "ConEmu",
+    "terminal": "Windows Terminal",
+}
+
+
+def _display_segment(segment: str) -> str:
+    return _BASE_DIRECTORY_LABELS.get(segment.casefold(), segment.replace("-", " ").replace("_", " ").title())
+
+
+def breadcrumb_for(source: Path, root: Path = REPOSITORY_ROOT) -> tuple[list[str], str]:
+    """Return a human-readable hierarchy and exact repository-relative source path."""
+    relative = source.relative_to(root).as_posix()
+    parts = relative.split("/")
+    filename = parts[-1]
+    directories = parts[:-1]
+
+    if relative.casefold() == "readme.md":
+        return ["WinDev", "Project Overview"], relative
+
+    if directories and directories[0].casefold() == "builders":
+        module = directories[1] if len(directories) > 1 else "Builders"
+        module_label = f"{module} Builder"
+        if len(directories) > 2 and directories[2].casefold() == "build":
+            labels = ["WinDev", "Builders", module_label, "Build Implementation"]
+        else:
+            labels = ["WinDev", "Builders", module_label]
+        return labels, relative
+
+    if directories and directories[0].casefold() == "packager":
+        return ["WinDev", "Packaging and Distribution", "Packager"], relative
+
+    if directories and directories[0].casefold() == "thirdpartynotices":
+        return ["WinDev", "Packaging and Distribution", "Third-Party Notices"], relative
+
+    if directories and directories[0].casefold() == "windevlauncherbuilder":
+        return ["WinDev", "Tooling", "Native Launcher Builder"], relative
+
+    if directories and directories[0].casefold() == "tools":
+        labels = ["WinDev", "Documentation and Tooling"]
+        labels.extend(_display_segment(part) for part in directories[1:])
+        labels.append("Documentation Guide" if filename.casefold() == "readme.md" else Path(filename).stem.replace("_", " ").title())
+        return labels, relative
+
+    if directories and directories[0].casefold().startswith("windev-"):
+        module = directories[0]
+        if filename.casefold() == "evolution.md":
+            return ["WinDev", "Module History", module, "Evolution"], relative
+        if len(directories) == 1 and filename.casefold() == "readme.md":
+            return ["WinDev", "Runtime Modules", module, "Runtime Overview"], relative
+        labels = ["WinDev", "Runtime Modules", module]
+        labels.extend(_display_segment(part) for part in directories[1:])
+        if filename.casefold() == "readme.md":
+            labels.append("Component Guide")
+        else:
+            labels.append(Path(filename).stem.replace("_", " ").replace("-", " ").title())
+        return labels, relative
+
+    labels = ["WinDev"]
+    labels.extend(_display_segment(part) for part in directories)
+    labels.append("Component Guide" if filename.casefold() == "readme.md" else Path(filename).stem.replace("_", " ").replace("-", " ").title())
+    return labels, relative
+
+
+def source_breadcrumb(source: Path, root: Path = REPOSITORY_ROOT) -> str:
+    """Build the generated Markdown breadcrumb; never writes to the source file."""
+    labels, relative = breadcrumb_for(source, root)
+    hierarchy = " / ".join(labels)
+    return (
+        "> **YOU ARE HERE**\n>\n"
+        f"> {hierarchy}\n>\n"
+        f"> Source: `{relative}`\n\n"
+    )
+
+
 def is_excluded(path: Path, root: Path = REPOSITORY_ROOT) -> bool:
     try:
         relative = path.relative_to(root)
@@ -92,8 +179,6 @@ def rewrite_markdown_links(markdown: str, source: Path, root: Path, index: dict[
         target = _resolve_markdown_target(raw_url, source, root, index)
         parsed = urlsplit(raw_url)
         if target is None:
-            # Existing repository paths without a Markdown landing page (for
-            # example, a source-code directory) belong on GitHub, not in MkDocs.
             if parsed.scheme or parsed.netloc or not parsed.path:
                 return match.group(0)
             decoded = unquote(parsed.path).replace("\\", "/")
@@ -116,7 +201,6 @@ def rewrite_markdown_links(markdown: str, source: Path, root: Path, index: dict[
         rewritten = urlunsplit(("", "", relative_target, parsed.query, parsed.fragment))
         return match.group("prefix") + rewritten
 
-    # Avoid rewriting examples inside fenced code blocks.
     fenced: list[str] = []
 
     def stash(match: re.Match[str]) -> str:
@@ -174,7 +258,8 @@ def stage_documentation(root: Path = REPOSITORY_ROOT) -> tuple[int, int]:
         target.parent.mkdir(parents=True, exist_ok=True)
         original = source.read_text(encoding="utf-8-sig")
         rewritten = rewrite_markdown_links(original, source, root, index)
-        target.write_text(rewritten, encoding="utf-8", newline="\n")
+        generated = source_breadcrumb(source, root) + rewritten
+        target.write_text(generated, encoding="utf-8", newline="\n")
         asset_count += copy_referenced_assets(source, original, root)
 
     if not (docs_root / "index.md").exists():
@@ -184,7 +269,7 @@ def stage_documentation(root: Path = REPOSITORY_ROOT) -> tuple[int, int]:
 
 def main() -> int:
     markdown_count, asset_count = stage_documentation()
-    print(f"Discovered and staged {markdown_count} Markdown files.")
+    print(f"Discovered and staged {markdown_count} Markdown files with source breadcrumbs.")
     print(f"Copied {asset_count} locally referenced assets.")
     return 0
 
