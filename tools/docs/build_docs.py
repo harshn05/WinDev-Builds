@@ -46,10 +46,10 @@ def breadcrumb_for(source: Path, root: Path = REPOSITORY_ROOT) -> tuple[list[str
     parts, filename = relative.split("/"), source.name
     directories = parts[:-1]
     if relative.casefold() == "readme.md":
-        return ["WinDev", "Project Overview"], relative
+        return ["WinDev", "WinDev Overview"], relative
     if directories and directories[0].casefold() == "builders":
         module = directories[1] if len(directories) > 1 else "Builders"
-        labels = ["WinDev", "Builders", f"{module} Builder"]
+        labels = ["WinDev", "WinDev Builders", f"{module} Builder"]
         if len(directories) > 2 and directories[2].casefold() == "build":
             labels.append("Build Implementation")
         return labels, relative
@@ -58,21 +58,26 @@ def breadcrumb_for(source: Path, root: Path = REPOSITORY_ROOT) -> tuple[list[str
     if directories and directories[0].casefold() == "thirdpartynotices":
         return ["WinDev", "Packaging and Distribution", "Third-Party Notices"], relative
     if directories and directories[0].casefold() == "windevlauncherbuilder":
-        return ["WinDev", "Tooling", "Native Launcher Builder"], relative
+        return ["WinDev", "Documentation and Developer Tooling", "Native Launcher Builder"], relative
     if directories and directories[0].casefold() == "tools":
-        labels = ["WinDev", "Documentation and Tooling"]
+        labels = ["WinDev", "Documentation and Developer Tooling"]
         labels.extend(_display_segment(part) for part in directories[1:])
         labels.append("Documentation Guide" if filename.casefold() == "readme.md" else Path(filename).stem.replace("_", " ").title())
         return labels, relative
     if directories and directories[0].casefold().startswith("windev-"):
         module = directories[0]
-        if filename.casefold() == "evolution.md":
-            return ["WinDev", "Module History", module, "Evolution"], relative
+        if module.casefold() == "windev-base" and len(directories) > 1:
+            labels = ["WinDev", "WinDev-Base Components"]
+            labels.extend(_display_segment(part) for part in directories[1:])
+            labels.append("Component Guide" if filename.casefold() == "readme.md" else Path(filename).stem.replace("_", " ").replace("-", " ").title())
+            return labels, relative
         if len(directories) == 1 and filename.casefold() == "readme.md":
-            return ["WinDev", "Runtime Modules", module, "Runtime Overview"], relative
-        labels = ["WinDev", "Runtime Modules", module]
+            return ["WinDev", "WinDev Runtime Modules", module, "Runtime Overview"], relative
+        labels = ["WinDev", "WinDev Runtime Modules", module]
         labels.extend(_display_segment(part) for part in directories[1:])
-        labels.append("Component Guide" if filename.casefold() == "readme.md" else Path(filename).stem.replace("_", " ").replace("-", " ").title())
+        labels.append("Evolution" if filename.casefold() == "evolution.md" else
+                      "Component Guide" if filename.casefold() == "readme.md" else
+                      Path(filename).stem.replace("_", " ").replace("-", " ").title())
         return labels, relative
     labels = ["WinDev"]
     labels.extend(_display_segment(part) for part in directories)
