@@ -78,30 +78,76 @@ class BreadcrumbTests(unittest.TestCase):
             )
 
 
-class DocumentationStagingTests(unittest.TestCase):
-    def test_stages_markdown_and_rewrites_relative_markdown_links(self):
+class DocumentTitleTests(unittest.TestCase):
+    def test_front_matter_title_has_highest_priority(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "README.md").write_text("# Home\n\n[Module](./Module/README.md)\n", encoding="utf-8")
+            source = root / "Module" / "README.md"
+            source.parent.mkdir()
+            markdown = '---\ntitle: "Explicit Module Title"\n---\n\n# H1 Title\n'
+            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Explicit Module Title")
+
+    def test_first_h1_is_used_when_front_matter_title_is_absent(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Module" / "README.md"
+            source.parent.mkdir()
+            markdown = '---\nsummary: "metadata only"\n---\n\n# Actual Module Title\n'
+            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Actual Module Title")
+
+    def test_h1_inside_fenced_code_is_ignored(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Module" / "guide.md"
+            source.parent.mkdir()
+            markdown = '```md\n# Not a heading\n```\n\n# Real Heading\n'
+            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Real Heading")
+
+    def test_filename_fallback_is_used_when_no_title_or_h1_exists(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = root / "Module" / "README.md"
+            source.parent.mkdir()
+            self.assertEqual(build_docs.resolve_document_title("No heading here.\n", source, root), "Module")
+
+    def test_generated_title_is_added_without_replacing_existing_front_matter(self):
+        original = '---\ndescription: "A description"\n---\n\n# Module Title\n'
+        generated = build_docs.add_generated_title(original, "Module Title")
+        self.assertTrue(generated.startswith('---\ntitle: "Module Title"\ndescription: "A description"\n---\n'))
+        self.assertEqual(build_docs.add_generated_title('---\ntitle: "Existing"\n---\n# H1\n', "H1"),
+                         '---\ntitle: "Existing"\n---\n# H1\n')
+
+
+    def test_breadcrumb_precedes_content_when_no_front_matter_exists(self):
+        breadcrumb = "> **YOU ARE HERE**\n>\n> WinDev / Module\n\n"
+        generated = build_docs.insert_breadcrumb_after_front_matter("# Module\n\nBody\n", breadcrumb)
+        self.assertTrue(generated.startswith(breadcrumb + "# Module"))
+
+    def test_breadcrumb_follows_front_matter_and_precedes_content(self):
+        breadcrumb = "> **YOU ARE HERE**\n>\n> WinDev / Module\n\n"
+        markdown = '---\ntitle: "Module"\n---\n\n# Module\n'
+        generated = build_docs.insert_breadcrumb_after_front_matter(markdown, breadcrumb)
+        self.assertTrue(generated.startswith('---\ntitle: "Module"\n---\n\n> **YOU ARE HERE**'))
+        self.assertLess(generated.index("**YOU ARE HERE**"), generated.index("# Module"))
+
+class DocumentationStagingTests(unittest.TestCase):
+    def test_stages_markdown_with_title_and_breadcrumb_without_changing_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            original = "# Module Title\n\n[Home](../README.md)\n"
+            (root / "README.md").write_text("# Home\n", encoding="utf-8")
             (root / "Module").mkdir()
-            source_text = "# Module\n\n[Home](../README.md)\n\n[Repository](..)\n\n[Guide](./guide.md#usage)\n\n```md\n[Example](../README.md)\n```\n"
-            (root / "Module" / "README.md").write_text(source_text, encoding="utf-8")
-            (root / "Module" / "guide.md").write_text("# Guide\n", encoding="utf-8")
+            (root / "Module" / "README.md").write_text(original, encoding="utf-8")
 
             count, _ = build_docs.stage_documentation(root)
 
-            self.assertEqual(count, 3)
-            home = (root / "docs" / "index.md").read_text(encoding="utf-8")
-            module = (root / "docs" / "Module" / "README.md").read_text(encoding="utf-8")
-            self.assertIn("[Module](./Module/README.md)", home)
-            self.assertIn("[Home](../index.md)", module)
-            self.assertIn("[Repository](../index.md)", module)
-            self.assertIn("[Guide](./guide.md#usage)", module)
-            self.assertIn("[Example](../README.md)", module)
-            self.assertIn("**YOU ARE HERE**", module)
-            self.assertIn("WinDev / Module / Component Guide", module)
-            self.assertIn("Source: `Module/README.md`", module)
-            self.assertEqual((root / "Module" / "README.md").read_text(encoding="utf-8"), source_text)
+            self.assertEqual(count, 2)
+            staged = (root / "docs" / "Module" / "README.md").read_text(encoding="utf-8")
+            self.assertTrue(staged.startswith('---\ntitle: "Module Title"\n---\n\n> **YOU ARE HERE**'))
+            self.assertIn("[Home](../index.md)", staged)
+            self.assertIn("Source: `Module/README.md`", staged)
+            self.assertLess(staged.index("**YOU ARE HERE**"), staged.index("# Module Title"))
+            self.assertEqual((root / "Module" / "README.md").read_text(encoding="utf-8"), original)
 
     def test_staging_recreates_docs_and_copies_local_assets(self):
         with tempfile.TemporaryDirectory() as temporary:

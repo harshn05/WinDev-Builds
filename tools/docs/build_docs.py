@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 import shutil
@@ -112,6 +113,75 @@ def source_breadcrumb(source: Path, root: Path = REPOSITORY_ROOT) -> str:
     )
 
 
+_FRONT_MATTER_RE = re.compile(r"\A(?:\ufeff)?---[ \t]*\r?\n(?P<body>.*?)(?:\r?\n)---[ \t]*(?:\r?\n|$)", re.DOTALL)
+_H1_RE = re.compile(r"^[ \t]{0,3}#(?!#)[ \t]+(.+?)[ \t]*#*[ \t]*$", re.MULTILINE)
+_FENCE_LINE_RE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})")
+
+
+def _front_matter_title(markdown: str) -> tuple[str | None, re.Match[str] | None]:
+    match = _FRONT_MATTER_RE.match(markdown)
+    if not match:
+        return None, None
+    title_match = re.search(r"^[ \t]*title[ \t]*:[ \t]*(.*?)\s*$", match.group("body"), re.MULTILINE)
+    if not title_match:
+        return None, match
+    raw = title_match.group(1).strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {"'", '"'}:
+        raw = raw[1:-1]
+    return raw or None, match
+
+
+def _first_h1(markdown: str) -> str | None:
+    match = _FRONT_MATTER_RE.match(markdown)
+    content = markdown[match.end():] if match else markdown
+    lines = content.splitlines()
+    in_fence = False
+    fence_char = ""
+    fence_len = 0
+    for line in lines:
+        fence = _FENCE_LINE_RE.match(line)
+        if fence:
+            marker = fence.group(1)
+            if not in_fence:
+                in_fence, fence_char, fence_len = True, marker[0], len(marker)
+            elif marker[0] == fence_char and len(marker) >= fence_len:
+                in_fence = False
+            continue
+        if in_fence:
+            continue
+        heading = _H1_RE.match(line)
+        if heading:
+            return heading.group(1).strip() or None
+    return None
+
+
+def resolve_document_title(markdown: str, source: Path, root: Path = REPOSITORY_ROOT) -> str:
+    """Resolve title by front matter, first H1, then a readable source-path fallback."""
+    existing, _ = _front_matter_title(markdown)
+    if existing:
+        return existing
+    heading = _first_h1(markdown)
+    if heading:
+        return heading
+    relative = source.relative_to(root)
+    if source.name.casefold() == "readme.md":
+        if relative.as_posix().casefold() == "readme.md":
+            return "WinDev Documentation"
+        return relative.parent.name.replace("-", " ").replace("_", " ").title()
+    return source.stem.replace("-", " ").replace("_", " ").title()
+
+
+def add_generated_title(markdown: str, title: str) -> str:
+    """Ensure generated Markdown has MkDocs title metadata without changing source."""
+    existing, match = _front_matter_title(markdown)
+    if existing:
+        return markdown
+    yaml_title = f"title: {json.dumps(title, ensure_ascii=False)}"
+    if match:
+        return markdown[:match.start("body")] + yaml_title + "\n" + match.group("body") + markdown[match.end("body"):]
+    return f"---\n{yaml_title}\n---\n\n{markdown}"
+
+
 def is_excluded(path: Path, root: Path = REPOSITORY_ROOT) -> bool:
     try:
         relative = path.relative_to(root)
@@ -155,7 +225,6 @@ def _resolve_markdown_target(raw_url: str, source: Path, root: Path, index: dict
         relative = candidate.relative_to(root.resolve()).as_posix()
     except (ValueError, OSError):
         return None
-
     candidates = [relative]
     if candidate.is_dir():
         directory = "" if relative == "." else relative.rstrip("/") + "/"
@@ -202,11 +271,9 @@ def rewrite_markdown_links(markdown: str, source: Path, root: Path, index: dict[
         return match.group("prefix") + rewritten
 
     fenced: list[str] = []
-
     def stash(match: re.Match[str]) -> str:
         fenced.append(match.group(0))
         return f"\x00FENCED{len(fenced) - 1}\x00"
-
     protected = FENCED_BLOCK_RE.sub(stash, markdown)
     for pattern in (MARKDOWN_LINK_RE, REFERENCE_LINK_RE, HTML_LINK_RE):
         protected = pattern.sub(replace_url, protected)
@@ -244,12 +311,19 @@ def copy_referenced_assets(source: Path, markdown: str, root: Path = REPOSITORY_
     return copied
 
 
+def insert_breadcrumb_after_front_matter(markdown: str, breadcrumb: str) -> str:
+    """Place breadcrumb after YAML metadata and before the document body."""
+    match = _FRONT_MATTER_RE.match(markdown)
+    if match:
+        return markdown[:match.end()] + "\n" + breadcrumb + markdown[match.end():].lstrip("\n")
+    return breadcrumb + markdown
+
+
 def stage_documentation(root: Path = REPOSITORY_ROOT) -> tuple[int, int]:
     docs_root = root / "docs"
     if docs_root.exists():
         shutil.rmtree(docs_root)
     docs_root.mkdir(parents=True)
-
     markdown_files = discover_markdown_files(root)
     index = _markdown_index(markdown_files, root)
     asset_count = 0
@@ -258,18 +332,18 @@ def stage_documentation(root: Path = REPOSITORY_ROOT) -> tuple[int, int]:
         target.parent.mkdir(parents=True, exist_ok=True)
         original = source.read_text(encoding="utf-8-sig")
         rewritten = rewrite_markdown_links(original, source, root, index)
-        generated = source_breadcrumb(source, root) + rewritten
+        titled = add_generated_title(rewritten, resolve_document_title(original, source, root))
+        generated = insert_breadcrumb_after_front_matter(titled, source_breadcrumb(source, root))
         target.write_text(generated, encoding="utf-8", newline="\n")
         asset_count += copy_referenced_assets(source, original, root)
-
     if not (docs_root / "index.md").exists():
-        (docs_root / "index.md").write_text("# WinDev Documentation\n", encoding="utf-8")
+        (docs_root / "index.md").write_text('---\ntitle: "WinDev Documentation"\n---\n\n# WinDev Documentation\n', encoding="utf-8")
     return len(markdown_files), asset_count
 
 
 def main() -> int:
     markdown_count, asset_count = stage_documentation()
-    print(f"Discovered and staged {markdown_count} Markdown files with source breadcrumbs.")
+    print(f"Discovered and staged {markdown_count} Markdown files with source breadcrumbs and document titles.")
     print(f"Copied {asset_count} locally referenced assets.")
     return 0
 
