@@ -34,7 +34,11 @@ if errorlevel 1 goto :error
 echo.
 echo [4/5] Generating consolidated PDF...
 set "MKDOCS_EXPORTER_PDF=true"
-python -m mkdocs build --strict
+if exist "mkdocs.generated.yml" (
+    python -m mkdocs build --strict --config-file mkdocs.generated.yml
+) else (
+    python -m mkdocs build --strict
+)
 if errorlevel 1 goto :error
 
 if not exist "site\pdf\WinDev-Documentation.pdf" goto :missing

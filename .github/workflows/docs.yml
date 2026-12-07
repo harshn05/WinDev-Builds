@@ -42,7 +42,7 @@ jobs:
       - name: Install Chromium for PDF export
         run: python -m playwright install --with-deps --only-shell chromium
 
-      - name: Discover and stage repository Markdown
+      - name: Discover, stage and configure repository Markdown
         run: python tools/docs/build_docs.py
 
       - name: Generate PDF build timestamp stylesheet
@@ -51,7 +51,12 @@ jobs:
       - name: Build documentation site and reference PDF
         env:
           MKDOCS_EXPORTER_PDF: "true"
-        run: mkdocs build --strict --site-dir site
+        run: |
+          if [ -f mkdocs.generated.yml ]; then
+            mkdocs build --strict --site-dir site --config-file mkdocs.generated.yml
+          else
+            mkdocs build --strict --site-dir site
+          fi
 
       - name: Add centered clickable source-commit header
         env:

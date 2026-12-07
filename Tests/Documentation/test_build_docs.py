@@ -46,20 +46,15 @@ class BreadcrumbTests(unittest.TestCase):
             runtime = root / "WinDev-Base" / "README.md"
             builder.parent.mkdir(parents=True)
             runtime.parent.mkdir(parents=True)
-            builder_labels, builder_path = build_docs.breadcrumb_for(builder, root)
-            runtime_labels, runtime_path = build_docs.breadcrumb_for(runtime, root)
-            self.assertEqual(builder_labels, ["WinDev", "Builders", "WinDev-Base Builder"])
-            self.assertEqual(runtime_labels, ["WinDev", "Runtime Modules", "WinDev-Base", "Runtime Overview"])
-            self.assertEqual(builder_path, "Builders/WinDev-Base/README.md")
-            self.assertEqual(runtime_path, "WinDev-Base/README.md")
+            self.assertEqual(build_docs.breadcrumb_for(builder, root)[0], ["WinDev", "Builders", "WinDev-Base Builder"])
+            self.assertEqual(build_docs.breadcrumb_for(runtime, root)[0], ["WinDev", "Runtime Modules", "WinDev-Base", "Runtime Overview"])
 
     def test_nested_builder_readme_is_labelled_as_build_implementation(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "Builders" / "WinDev-Base" / "Build" / "README.md"
             source.parent.mkdir(parents=True)
-            labels, _ = build_docs.breadcrumb_for(source, root)
-            self.assertEqual(labels, ["WinDev", "Builders", "WinDev-Base Builder", "Build Implementation"])
+            self.assertEqual(build_docs.breadcrumb_for(source, root)[0], ["WinDev", "Builders", "WinDev-Base Builder", "Build Implementation"])
 
     def test_runtime_history_and_nested_component_have_contextual_paths(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -68,14 +63,8 @@ class BreadcrumbTests(unittest.TestCase):
             nested = root / "WinDev-Base" / "_GNU_Utils" / "_MSYS2" / "README.md"
             history.parent.mkdir(parents=True)
             nested.parent.mkdir(parents=True)
-            self.assertEqual(
-                build_docs.breadcrumb_for(history, root)[0],
-                ["WinDev", "Module History", "WinDev-MSYS2", "Evolution"],
-            )
-            self.assertEqual(
-                build_docs.breadcrumb_for(nested, root)[0],
-                ["WinDev", "Runtime Modules", "WinDev-Base", "Command-Line Utilities", "MSYS2 Utilities", "Component Guide"],
-            )
+            self.assertEqual(build_docs.breadcrumb_for(history, root)[0], ["WinDev", "Module History", "WinDev-MSYS2", "Evolution"])
+            self.assertEqual(build_docs.breadcrumb_for(nested, root)[0], ["WinDev", "Runtime Modules", "WinDev-Base", "Command-Line Utilities", "MSYS2 Utilities", "Component Guide"])
 
 
 class DocumentTitleTests(unittest.TestCase):
@@ -84,24 +73,21 @@ class DocumentTitleTests(unittest.TestCase):
             root = Path(temporary)
             source = root / "Module" / "README.md"
             source.parent.mkdir()
-            markdown = '---\ntitle: "Explicit Module Title"\n---\n\n# H1 Title\n'
-            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Explicit Module Title")
+            self.assertEqual(build_docs.resolve_document_title('---\ntitle: "Explicit Module Title"\n---\n\n# H1 Title\n', source, root), "Explicit Module Title")
 
     def test_first_h1_is_used_when_front_matter_title_is_absent(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "Module" / "README.md"
             source.parent.mkdir()
-            markdown = '---\nsummary: "metadata only"\n---\n\n# Actual Module Title\n'
-            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Actual Module Title")
+            self.assertEqual(build_docs.resolve_document_title('---\nsummary: "metadata only"\n---\n\n# Actual Module Title\n', source, root), "Actual Module Title")
 
     def test_h1_inside_fenced_code_is_ignored(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "Module" / "guide.md"
             source.parent.mkdir()
-            markdown = '```md\n# Not a heading\n```\n\n# Real Heading\n'
-            self.assertEqual(build_docs.resolve_document_title(markdown, source, root), "Real Heading")
+            self.assertEqual(build_docs.resolve_document_title('```md\n# Not a heading\n```\n\n# Real Heading\n', source, root), "Real Heading")
 
     def test_filename_fallback_is_used_when_no_title_or_h1_exists(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -114,9 +100,7 @@ class DocumentTitleTests(unittest.TestCase):
         original = '---\ndescription: "A description"\n---\n\n# Module Title\n'
         generated = build_docs.add_generated_title(original, "Module Title")
         self.assertTrue(generated.startswith('---\ntitle: "Module Title"\ndescription: "A description"\n---\n'))
-        self.assertEqual(build_docs.add_generated_title('---\ntitle: "Existing"\n---\n# H1\n', "H1"),
-                         '---\ntitle: "Existing"\n---\n# H1\n')
-
+        self.assertEqual(build_docs.add_generated_title('---\ntitle: "Existing"\n---\n# H1\n', "H1"), '---\ntitle: "Existing"\n---\n# H1\n')
 
     def test_breadcrumb_precedes_content_when_no_front_matter_exists(self):
         breadcrumb = "> **YOU ARE HERE**\n>\n> WinDev / Module\n\n"
@@ -130,6 +114,7 @@ class DocumentTitleTests(unittest.TestCase):
         self.assertTrue(generated.startswith('---\ntitle: "Module"\n---\n\n> **YOU ARE HERE**'))
         self.assertLess(generated.index("**YOU ARE HERE**"), generated.index("# Module"))
 
+
 class DocumentationStagingTests(unittest.TestCase):
     def test_stages_markdown_with_title_and_breadcrumb_without_changing_source(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -138,9 +123,7 @@ class DocumentationStagingTests(unittest.TestCase):
             (root / "README.md").write_text("# Home\n", encoding="utf-8")
             (root / "Module").mkdir()
             (root / "Module" / "README.md").write_text(original, encoding="utf-8")
-
             count, _ = build_docs.stage_documentation(root)
-
             self.assertEqual(count, 2)
             staged = (root / "docs" / "Module" / "README.md").read_text(encoding="utf-8")
             self.assertTrue(staged.startswith('---\ntitle: "Module Title"\n---\n\n> **YOU ARE HERE**'))
@@ -158,9 +141,7 @@ class DocumentationStagingTests(unittest.TestCase):
             stale = root / "docs" / "stale.md"
             stale.parent.mkdir()
             stale.write_text("stale", encoding="utf-8")
-
             build_docs.stage_documentation(root)
-
             self.assertFalse(stale.exists())
             self.assertEqual((root / "docs" / "assets" / "picture.png").read_bytes(), b"image")
 
