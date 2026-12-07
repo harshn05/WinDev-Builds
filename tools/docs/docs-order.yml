@@ -1,9 +1,3 @@
-# Optional documentation navigation manifest.
-# The default preserves native MkDocs automatic navigation exactly.
-# Change ordering to "manual" or "mixed" and add entries under sections
-# when explicit ordering is needed. Paths are repository-relative Markdown paths.
-     
-      
 # WinDev Reference Manual navigation.
 # Reader-oriented order:
 #   Overview -> Builders -> Runtime modules -> Base components
