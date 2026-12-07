@@ -3,8 +3,8 @@
 #   Overview -> Builders -> Runtime modules -> Base components
 #   -> Packaging -> Documentation and developer tooling.
 #
-# Manual mode is strict: every discovered Markdown file must be listed
-# exactly once below. Paths are repository-relative.
+# Manual mode requires every discovered Markdown file to be listed exactly once.
+# Paths are repository-relative Markdown paths.
 version: 1
 
 defaults:
@@ -17,12 +17,13 @@ sections:
 
   - title: 2. WinDev Builders
     pages:
+      # Keep the overview and implementation chapters adjacent.
       - Builders/WinDev-Base/README.md
+      - Builders/WinDev-Base/Build/README.md
       - Builders/WinDev-MSYS2/README.md
       - Builders/WinDev-Python/README.md
       - Builders/WinDev-ToolChains/README.md
       - Builders/WinDev-DotNet/README.md
-      - Builders/WinDev-Base/Build/README.md
 
   - title: 3. WinDev Runtime Modules
     pages:
