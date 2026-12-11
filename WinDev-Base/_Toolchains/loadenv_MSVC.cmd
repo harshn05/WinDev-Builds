@@ -83,5 +83,8 @@ endlocal & (
     set "VSCMD_ARG_TGT_ARCH=%VSCMD_ARG_TGT_ARCH%"
 )
 
+REM https://github.com/harshn05/cl_color
+set CL_COLOR=always
+
 REM MSVC command alias.
 doskey build_msvc=cmake -G Ninja -S . -B build_msvc -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="/nologo /W4 /FC /diagnostics:caret" -DCMAKE_C_COMPILER_LAUNCHER=cl_color.exe -DCMAKE_CXX_COMPILER_LAUNCHER=cl_color.exe -DCMAKE_WINDOWS_EXPORT_ALL_SYMBOLS=ON $*
